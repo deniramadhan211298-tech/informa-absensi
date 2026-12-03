@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Informa — Absensi Karyawan & Payroll</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- CUSTOM TOAST -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- LOGIN SCREEN -->
+  <section id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div id="loginBrandMark" class="brand-mark">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="login-title">Informa</h1>
+          <p class="login-subtitle">Absensi Selfie, GPS &amp; Payroll</p>
+        </div>
+      </div>
+
+      <form id="loginForm" onsubmit="event.preventDefault(); handleLogin();" class="form-stack">
+        <div class="field-group">
+          <label for="loginUsername">ID Karyawan atau Username</label>
+          <input type="text" id="loginUsername" placeholder="Contoh: admin, atasan, atau budi" autocomplete="username" required>
+        </div>
+        <div class="field-group">
+          <label for="loginPassword">Kata Sandi</label>
+          <div class="password-wrap">
+            <input type="password" id="loginPassword" placeholder="Masukkan kata sandi" autocomplete="current-password" required>
+            <button type="button" class="btn-eye" onclick="toggleLoginPassword()" aria-label="Tampilkan sandi">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="btnLoginSubmit" class="btn-primary-red btn-block">
+          <span>Masuk</span>
+        </button>
+      </form>
+
+
+      <div id="vercelConfigBox" class="vercel-config-box hidden">
+        <label for="vercelGasUrlInput">Hubungkan Backend Google Apps Script (/exec):</label>
+        <input type="text" id="vercelGasUrlInput" placeholder="https://script.google.com/macros/s/.../exec">
+        <button type="button" class="btn-secondary btn-sm" onclick="saveVercelGasUrl()">Simpan URL Backend</button>
+      </div>
+
+      <div class="login-footer-note">
+        <span>Akun dikelola oleh Admin HR. Hubungi HR jika lupa kata sandi.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- APP SHELL -->
+  <div id="appShell" class="app-shell hidden">
+
+    <!-- DESKTOP SIDEBAR (Laptop Monitoring Mode) -->
+    <aside class="desktop-sidebar">
+      <div class="sidebar-brand">
+        <div id="sidebarBrandMark" class="brand-mark sm">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="sidebar-title">Informa</div>
+          <div class="sidebar-sub" id="sidebarRoleLabel">Workspace</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <button type="button" class="nav-item active" data-view="home" onclick="navigateTo('home')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Beranda &amp; Absen</span>
+        </button>
+        <button type="button" class="nav-item" data-view="team" onclick="navigateTo('team')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Daftar Karyawan</span>
+        </button>
+        <button type="button" class="nav-item" data-view="logs" onclick="navigateTo('logs')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Rekap Kehadiran</span>
+        </button>
+        <button type="button" class="nav-item" data-view="leaves" onclick="navigateTo('leaves')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>Cuti / Izin / Sakit</span>
+          <span class="badge-pill hidden" id="sidebarPendingBadge">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="overtimes" onclick="navigateTo('overtimes')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Lembur (Overtime)</span>
+        </button>
+        <button type="button" class="nav-item" data-view="payroll" onclick="navigateTo('payroll')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          <span>Gaji &amp; Slip PDF</span>
+        </button>
+        <button type="button" class="nav-item admin-only hidden" data-view="office" onclick="navigateTo('office')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>Lokasi Peta &amp; Kop</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-chip">
+          <div id="sidebarUserAvatar" class="avatar-circle sm">IN</div>
+          <div class="sidebar-user-info">
+            <div id="sidebarUserName" class="sidebar-uname">Pengguna</div>
+            <div id="sidebarUserJob" class="sidebar-ujob">-</div>
+          </div>
+        </div>
+        <button type="button" class="btn-outline-danger btn-sm btn-block" onclick="handleLogout()">Keluar</button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+      <!-- TOP BAR FOR SUBVIEWS (Back + Title + Refresh) -->
+      <header id="subViewHeader" class="sub-header hidden">
+        <div class="sub-header-left">
+          <button type="button" class="btn-icon-ghost" onclick="navigateTo('home')" aria-label="Kembali">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <div>
+            <h2 id="subViewTitle" class="sub-view-title">Menu</h2>
+            <p id="subViewSubtitle" class="sub-view-subtitle">Informa Workspace</p>
+          </div>
+        </div>
+        <div class="sub-header-actions">
+          <button type="button" class="btn-icon-ghost" onclick="forceRefreshCurrentView()" title="Sinkronkan Data">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" class="btn-icon-ghost mobile-only" onclick="openMoreDrawer()" title="Menu Lainnya">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 1: HOME (DESAIN SESUAI REFERENSI GAMBAR)                   -->
+      <!-- =============================================================== -->
+      <section id="viewHome" class="view-section active">
+        <div class="mobile-home-wrap">
+
+          <!-- Top Greeting Header (mirip referensi) -->
+          <div class="home-greeting-bar">
+            <div class="greeting-left">
+              <div id="homeUserAvatar" class="avatar-circle md">IN</div>
+              <div>
+                <div id="homeGreetingText" class="greeting-small">Selamat pagi,</div>
+                <div class="greeting-name-row">
+                  <span id="homeUserName" class="greeting-name">Nama Karyawan</span>
+                  <span id="homeRolePill" class="role-badge">Karyawan</span>
+                </div>
+              </div>
+            </div>
+            <div class="greeting-actions">
+              <button type="button" class="btn-icon-soft" onclick="forceRefreshCurrentView()" title="Refresh Data">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+              <button type="button" class="btn-icon-soft mobile-only" onclick="handleLogout()" title="Keluar">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Hero Red Shift Card (mirip referensi) -->
+          <div class="hero-shift-card">
+            <div class="hero-shift-header" id="heroShiftDateLabel">
+              Jadwal shift hari ini
+            </div>
+            <div class="hero-shift-body">
+              <div class="hero-office-title" id="heroShiftTitle">Office • Shift Pagi</div>
+              <div class="hero-shift-hours" id="heroShiftHours">09:00 - 18:00</div>
+
+              <!-- Live Timer & Status GPS -->
+              <div class="hero-live-status">
+                <span id="heroTimerBadge" class="timer-pill idle">Belum Clock In</span>
+                <span id="heroGpsBadge" class="gps-pill">Mengecek GPS...</span>
+              </div>
+
+              <!-- White Split Pill Button: Clock In | Clock Out -->
+              <div class="clock-pill-box">
+                <button type="button" id="btnTriggerClockIn" class="clock-pill-btn" onclick="openAttendanceModal('in')">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                    <polyline points="10 17 15 12 10 7"/>
+                    <line x1="15" y1="12" x2="3" y2="12"/>
+                  </svg>
+                  <span>Clock in</span>
+                </button>
+                <div class="clock-pill-divider"></div>
+                <button type="button" id="btnTriggerClockOut" class="clock-pill-btn" onclick="openAttendanceModal('out')">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D92D20" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" y1="12" x2="9" y2="12"/>
+                  </svg>
+                  <span>Clock out</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Monitoring Summary Grid (khusus Admin/Atasan, 3 kolom kompak anti-tumpuk) -->
+          <div id="homeManagerMetrics" class="metrics-grid-3 hidden">
+            <div class="metric-mini-card" onclick="navigateTo('team')">
+              <div class="metric-mini-label">Hadir Hari Ini</div>
+              <div class="metric-mini-val text-emerald" id="metricHadirCount">0</div>
+            </div>
+            <div class="metric-mini-card" onclick="navigateTo('team')">
+              <div class="metric-mini-label">Cuti / Izin</div>
+              <div class="metric-mini-val text-amber" id="metricCutiCount">0</div>
+            </div>
+            <div class="metric-mini-card" onclick="navigateTo('team')">
+              <div class="metric-mini-label">Belum Masuk</div>
+              <div class="metric-mini-val text-slate" id="metricAbsentCount">0</div>
+            </div>
+          </div>
+
+          <!-- 4x2 Icon Menu Grid (mirip referensi dengan SVG tajam) -->
+          <div class="menu-grid-card">
+            <div class="menu-grid-4x2">
+              <button type="button" class="menu-tile" onclick="openAttendanceModal('auto')">
+                <div class="tile-icon bg-rose">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E11D48" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                </div>
+                <span>Live Absen</span>
+              </button>
+
+              <button type="button" class="menu-tile" onclick="navigateTo('leaves')">
+                <div class="tile-icon bg-indigo">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </div>
+                <span>Cuti / Izin</span>
+              </button>
+
+              <button type="button" class="menu-tile" onclick="navigateTo('overtimes')">
+                <div class="tile-icon bg-fuchsia">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C026D3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
+                <span>Lembur</span>
+              </button>
+
+              <button type="button" class="menu-tile" onclick="navigateTo('team')">
+                <div class="tile-icon bg-teal">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </div>
+                <span>Karyawan</span>
+              </button>
+
+              <button type="button" class="menu-tile" onclick="navigateTo('logs')">
+                <div class="tile-icon bg-orange">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#EA580C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                </div>
+                <span>Riwayat</span>
+              </button>
+
+              <button type="button" class="menu-tile" onclick="navigateTo('payroll')">
+                <div class="tile-icon bg-sky">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0284C7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </div>
+                <span>Slip Gaji</span>
+              </button>
+
+              <button type="button" class="menu-tile" id="tileApprovalOrMap" onclick="handleTileSevenClick()">
+                <div class="tile-icon bg-violet">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  <span id="homePendingBadge" class="tile-badge hidden">0</span>
+                </div>
+                <span id="tileSevenLabel">Approval</span>
+              </button>
+
+              <button type="button" class="menu-tile" onclick="openMoreDrawer()">
+                <div class="tile-icon bg-slate">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+                </div>
+                <span>Lainnya</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Red Announcement Carousel Banner (mirip referensi) -->
+          <div class="promo-carousel-card">
+            <div class="promo-slide-content">
+              <div class="promo-text-col">
+                <div id="promoTitle" class="promo-title">Absensi Selfie &amp; GPS Wajib Aktif</div>
+                <div id="promoDesc" class="promo-desc">Pastikan GPS menyala dan gunakan kamera HP saat Clock In &amp; Clock Out.</div>
+                <button type="button" id="promoBtn" class="promo-cta-btn" onclick="handlePromoAction()">Lihat Detail</button>
+              </div>
+              <div class="promo-art-col" aria-hidden="true">
+                <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+                  <rect x="12" y="10" width="36" height="46" rx="6" fill="#FFFFFF" fill-opacity="0.95"/>
+                  <rect x="22" y="6" width="16" height="7" rx="3" fill="#FCA5A5"/>
+                  <circle cx="22" cy="24" r="3" fill="#2563EB"/>
+                  <rect x="28" y="22" width="14" height="4" rx="2" fill="#CBD5E1"/>
+                  <circle cx="22" cy="34" r="3" fill="#10B981"/>
+                  <rect x="28" y="32" width="14" height="4" rx="2" fill="#CBD5E1"/>
+                  <circle cx="22" cy="44" r="3" fill="#F59E0B"/>
+                  <rect x="28" y="42" width="14" height="4" rx="2" fill="#CBD5E1"/>
+                </svg>
+              </div>
+            </div>
+            <div id="promoDots" class="promo-dots"></div>
+          </div>
+
+          <!-- Bottom Team / Direct Reports Strip (mirip referensi) -->
+          <div class="direct-reports-card">
+            <div class="reports-header">
+              <div>
+                <h3 class="reports-title" id="homeReportsTitle">Status Tim Hari Ini</h3>
+                <p class="reports-sub" id="homeReportsSub">Pantau karyawan masuk, cuti &amp; absen</p>
+              </div>
+              <button type="button" class="btn-outline-blue" onclick="navigateTo('team')">Lihat Aktivitas</button>
+            </div>
+            <div id="homeAvatarStrip" class="avatar-strip"></div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 2: DAFTAR KARYAWAN & STATUS KEHADIRAN                      -->
+      <!-- =============================================================== -->
+      <section id="viewTeam" class="view-section">
+        <div class="panel-card">
+          <div class="toolbar-row">
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="teamSearchInput" placeholder="Cari nama, jabatan, divisi..." oninput="filterTeamView()">
+            </div>
+            <select id="teamStatusFilter" onchange="filterTeamView()">
+              <option value="ALL">Semua Status</option>
+              <option value="working">Sedang Bekerja</option>
+              <option value="present">Hadir (Sudah Pulang)</option>
+              <option value="leave">Cuti / Izin / Sakit</option>
+              <option value="absent">Belum Masuk</option>
+            </select>
+            <button type="button" class="btn-primary-red admin-only hidden" onclick="openEmployeeModal(null)">
+              + Tambah Akun
+            </button>
+          </div>
+
+          <div class="status-legend-bar">
+            <span class="legend-chip"><i class="dot green"></i> Bekerja/Hadir: <b id="legendHadir">0</b></span>
+            <span class="legend-chip"><i class="dot amber"></i> Cuti/Izin: <b id="legendCuti">0</b></span>
+            <span class="legend-chip"><i class="dot gray"></i> Belum Masuk: <b id="legendAbsent">0</b></span>
+          </div>
+
+          <div class="table-responsive">
+            <table class="fluid-table">
+              <thead>
+                <tr>
+                  <th>Karyawan</th>
+                  <th>Jabatan &amp; Shift</th>
+                  <th>Status Hari Ini</th>
+                  <th>Jam &amp; Lokasi</th>
+                  <th class="admin-only hidden">Kelola Akun</th>
+                </tr>
+              </thead>
+              <tbody id="teamTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 3: REKAP & RIWAYAT KEHADIRAN + PDF KOP SURAT               -->
+      <!-- =============================================================== -->
+      <section id="viewLogs" class="view-section">
+        <div class="panel-card">
+          <div class="toolbar-row wrap">
+            <input type="text" id="logSearchInput" placeholder="Cari nama / shift / alasan..." class="input-compact">
+            <input type="date" id="logStartDate" class="input-compact">
+            <input type="date" id="logEndDate" class="input-compact">
+            <select id="logStatusFilter" class="input-compact">
+              <option value="ALL">Semua Kondisi</option>
+              <option value="Tepat Waktu">Tepat Waktu</option>
+              <option value="Terlambat">Terlambat</option>
+              <option value="Luar Radius">Luar Radius</option>
+            </select>
+            <button type="button" class="btn-secondary" onclick="loadAttendanceLogs(true)">Filter</button>
+            <button type="button" class="btn-primary-red" onclick="generateAttendancePdfPreview()">
+              Download Rekap PDF
+            </button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="fluid-table">
+              <thead>
+                <tr>
+                  <th>Tanggal &amp; ID</th>
+                  <th>Karyawan &amp; Shift</th>
+                  <th>Masuk (GPS &amp; Foto)</th>
+                  <th>Pulang (GPS &amp; Foto)</th>
+                  <th>Durasi &amp; Status</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination-bar">
+            <span id="logsCountInfo" class="muted-text">Menampilkan 0 data</span>
+            <button type="button" id="btnLoadMoreLogs" class="btn-secondary hidden" onclick="loadMoreLogs()">Muat Lebih Banyak</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 4: CUTI / IZIN / SAKIT & PERSETUJUAN ATASAN                -->
+      <!-- =============================================================== -->
+      <section id="viewLeaves" class="view-section">
+        <div class="tab-pills-bar" id="leaveScopeTabs">
+          <button type="button" class="tab-pill active" data-scope="mine" onclick="switchLeaveScope('mine')">Pengajuan Saya</button>
+          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchLeaveScope('approval')">
+            Persetujuan Atasan
+          </button>
+        </div>
+
+        <div class="two-col-layout">
+          <div id="leaveFormCard" class="panel-card">
+            <h3 class="card-section-title">Ajukan Cuti / Izin / Sakit</h3>
+            <form id="leaveForm" onsubmit="event.preventDefault(); submitLeaveForm();" class="form-stack">
+              <div class="field-group">
+                <label for="leaveJenis">Jenis Pengajuan</label>
+                <select id="leaveJenis" required>
+                  <option value="Cuti">Cuti Tahunan / Khusus</option>
+                  <option value="Izin">Izin Keperluan</option>
+                  <option value="Sakit">Sakit (Lampirkan Surat Dokter)</option>
+                </select>
+              </div>
+              <div class="form-row-2">
+                <div class="field-group">
+                  <label for="leaveStart">Dari Tanggal</label>
+                  <input type="date" id="leaveStart" required>
+                </div>
+                <div class="field-group">
+                  <label for="leaveEnd">Sampai Tanggal</label>
+                  <input type="date" id="leaveEnd" required>
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="leaveReason">Keterangan / Alasan</label>
+                <textarea id="leaveReason" rows="3" placeholder="Jelaskan keperluan cuti/izin/sakit..." required></textarea>
+              </div>
+              <div class="field-group">
+                <label for="leaveFile">Lampiran Bukti / Surat Dokter (Opsional)</label>
+                <input type="file" id="leaveFile" accept="image/*,.pdf">
+                <small class="muted-text">Disimpan otomatis ke Google Drive agar bisa dicek Atasan.</small>
+              </div>
+              <button type="submit" id="btnSubmitLeave" class="btn-primary-red btn-block">Kirim Pengajuan</button>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <div class="toolbar-row">
+              <h3 class="card-section-title" id="leaveListHeading">Riwayat Pengajuan</h3>
+              <select id="leaveStatusFilter" onchange="loadLeaves(true)">
+                <option value="ALL">Semua Status</option>
+                <option value="Menunggu">Menunggu</option>
+                <option value="Disetujui">Disetujui</option>
+                <option value="Ditolak">Ditolak</option>
+              </select>
+            </div>
+            <div id="leavesListContainer" class="cards-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 5: LEMBUR (OVERTIME)                                       -->
+      <!-- =============================================================== -->
+      <section id="viewOvertimes" class="view-section">
+        <div class="tab-pills-bar" id="overtimeScopeTabs">
+          <button type="button" class="tab-pill active" data-scope="mine" onclick="switchOvertimeScope('mine')">Lembur Saya</button>
+          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchOvertimeScope('approval')">Persetujuan Tim</button>
+        </div>
+
+        <div class="two-col-layout">
+          <div class="panel-card">
+            <h3 class="card-section-title">Form Pengajuan Lembur</h3>
+            <form id="overtimeForm" onsubmit="event.preventDefault(); submitOvertimeForm();" class="form-stack">
+              <div class="field-group">
+                <label for="otDate">Tanggal Lembur</label>
+                <input type="date" id="otDate" required>
+              </div>
+              <div class="form-row-2">
+                <div class="field-group">
+                  <label for="otStart">Jam Mulai</label>
+                  <input type="time" id="otStart" required>
+                </div>
+                <div class="field-group">
+                  <label for="otEnd">Jam Selesai</label>
+                  <input type="time" id="otEnd" required>
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="otReason">Pekerjaan / Alasan Lembur</label>
+                <textarea id="otReason" rows="3" placeholder="Tuliskan tugas lembur..." required></textarea>
+              </div>
+              <button type="submit" id="btnSubmitOvertime" class="btn-primary-red btn-block">Ajukan Lembur</button>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <h3 class="card-section-title">Daftar Pengajuan Lembur</h3>
+            <div id="overtimesListContainer" class="cards-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 6: PENGGAJIAN & SLIP GAJI PDF KOP SURAT                    -->
+      <!-- =============================================================== -->
+      <section id="viewPayroll" class="view-section">
+        <div class="panel-card">
+          <div class="toolbar-row wrap">
+            <div class="field-inline">
+              <label for="payrollPeriod">Periode Bulan:</label>
+              <input type="month" id="payrollPeriod" onchange="loadPayroll(true)">
+            </div>
+            <input type="text" id="payrollSearch" placeholder="Cari karyawan..." class="input-compact admin-only hidden" oninput="filterPayrollLocal()">
+            <button type="button" class="btn-secondary" onclick="loadPayroll(true)">Muat Data</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="fluid-table">
+              <thead>
+                <tr>
+                  <th>Karyawan &amp; Jabatan</th>
+                  <th>Gaji Pokok</th>
+                  <th>Tambahan / Potongan</th>
+                  <th>Gaji Bersih (THP)</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="payrollTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 7: ADMIN PENGATURAN LOKASI (LEAFLET.JS), KOP SURAT & SHIFT -->
+      <!-- =============================================================== -->
+      <section id="viewOffice" class="view-section">
+        <div class="two-col-layout">
+          <!-- Peta Leaflet.js -->
+          <div class="panel-card">
+            <div class="toolbar-row">
+              <div>
+                <h3 class="card-section-title">Titik Kantor &amp; Radius GPS (Leaflet.js)</h3>
+                <p class="muted-text">Geser pin biru atau klik di peta untuk menentukan titik kantor.</p>
+              </div>
+              <button type="button" class="btn-outline-blue" onclick="useCurrentGpsForOffice()">Lokasi Saat Ini</button>
+            </div>
+
+            <div id="officeMap" class="leaflet-map-box"></div>
+
+            <form id="officeForm" onsubmit="event.preventDefault(); saveOfficeForm();" class="form-stack mt-16">
+              <div class="form-row-3">
+                <div class="field-group">
+                  <label for="officeLat">Latitude</label>
+                  <input type="number" step="0.000001" id="officeLat" oninput="syncMapFromInputs()" required>
+                </div>
+                <div class="field-group">
+                  <label for="officeLng">Longitude</label>
+                  <input type="number" step="0.000001" id="officeLng" oninput="syncMapFromInputs()" required>
+                </div>
+                <div class="field-group">
+                  <label for="officeRadius">Radius (meter)</label>
+                  <input type="number" min="10" max="5000" id="officeRadius" oninput="syncMapFromInputs()" required>
+                </div>
+              </div>
+
+              <hr class="divider-line">
+              <h3 class="card-section-title">Pengaturan Kop Surat PDF Resmi</h3>
+              <div class="field-group">
+                <label for="kopCompany">Nama Perusahaan</label>
+                <input type="text" id="kopCompany" required>
+              </div>
+              <div class="field-group">
+                <label for="kopAddress">Alamat Lengkap Kop Surat</label>
+                <textarea id="kopAddress" rows="2" required></textarea>
+              </div>
+              <div class="field-group">
+                <label for="kopContact">Kontak / Email / Website Kop</label>
+                <input type="text" id="kopContact" required>
+              </div>
+              <div class="field-group">
+                <label for="kopLogoFile">Logo Aplikasi &amp; Kop Surat (PNG/JPG, menggantikan ikon ceklis)</label>
+                <div id="kopLogoPreviewWrap" class="kop-logo-preview-wrap hidden">
+                  <img id="kopLogoPreviewImg" src="" alt="Logo Aktif">
+                  <button type="button" class="btn-outline-danger btn-sm" onclick="resetCompanyLogo()">Reset ke Ikon Bawaan</button>
+                </div>
+                <input type="file" id="kopLogoFile" accept="image/*" onchange="previewSelectedBrandLogo(event)">
+                <small class="muted-text">Disimpan otomatis ke Google Drive dan tampil di halaman Login, Sidebar &amp; Kop Surat PDF.</small>
+              </div>
+
+              <button type="submit" id="btnSaveOffice" class="btn-primary-red btn-block">Simpan Lokasi &amp; Kop Surat</button>
+            </form>
+          </div>
+
+          <!-- Master Multi-Shift & Pengumuman -->
+          <div class="stack-col">
+            <div class="panel-card">
+              <div class="toolbar-row">
+                <h3 class="card-section-title">Master Multi-Shift</h3>
+                <button type="button" class="btn-primary-red btn-sm" onclick="openShiftModal(null)">+ Shift Baru</button>
+              </div>
+              <div id="shiftsListContainer" class="cards-list"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="toolbar-row">
+                <h3 class="card-section-title">Banner Pengumuman Home</h3>
+                <button type="button" class="btn-secondary btn-sm" onclick="openAnnouncementModal(null)">+ Info</button>
+              </div>
+              <div id="announcementsAdminList" class="cards-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODALS                                                              -->
+  <!-- =================================================================== -->
+
+  <!-- MODAL ABSENSI SELFIE + GPS -->
+  <div id="attendanceModal" class="modal-overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 id="attModalTitle">Absen Masuk (Clock In)</h3>
+          <p id="attModalSubtitle" class="muted-text">Wajib GPS aktif &amp; foto selfie kamera HP</p>
+        </div>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('attendanceModal')">✕</button>
+      </div>
+
+      <form id="attendanceForm" onsubmit="event.preventDefault(); submitAttendanceForm();" class="form-stack">
+        <div class="gps-status-card">
+          <div class="gps-status-top">
+            <span id="attGpsStatusBadge" class="badge-pill neutral">Mencari koordinat GPS...</span>
+            <button type="button" class="btn-link" onclick="refreshAttendanceGps()">Perbarui GPS</button>
+          </div>
+          <div id="attGpsDetail" class="gps-detail-text">Pastikan izin lokasi browser diaktifkan.</div>
+        </div>
+
+        <div id="attReasonBox" class="field-group hidden">
+          <label for="attOutsideReason">Alasan Absen di Luar Radius Kantor <span class="req">*</span></label>
+          <textarea id="attOutsideReason" rows="2" placeholder="Contoh: Kunjungan klien / tugas lapangan / WFH disetujui..."></textarea>
+        </div>
+
+        <div class="camera-capture-box">
+          <input type="file" id="attCameraInput" accept="image/*" capture="user" class="hidden-file" onchange="handleSelfieSelected(event)">
+          <div id="attPreviewWrap" class="selfie-preview-wrap hidden">
+            <img id="attSelfiePreview" src="" alt="Preview Selfie">
+          </div>
+          <label for="attCameraInput" class="btn-camera-trigger">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span id="attCameraBtnText">Ambil Foto Selfie (Kamera HP)</span>
+          </label>
+          <small class="muted-text">Menggunakan aplikasi kamera bawaan HP dan disimpan ke Google Drive (link lh3).</small>
+        </div>
+
+        <button type="submit" id="btnSubmitAttendance" class="btn-primary-red btn-block">Kirim Absensi</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL TAMBAH/EDIT KARYAWAN (ADMIN) -->
+  <div id="employeeModal" class="modal-overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="empModalTitle">Tambah Akun Karyawan</h3>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('employeeModal')">✕</button>
+      </div>
+      <form id="employeeForm" onsubmit="event.preventDefault(); submitEmployeeForm();" class="form-stack">
+        <input type="hidden" id="empId">
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="empUsername">Username / ID Login</label>
+            <input type="text" id="empUsername" required>
+          </div>
+          <div class="field-group">
+            <label for="empPassword">Password <small>(kosongkan jika tidak ubah)</small></label>
+            <input type="password" id="empPassword" placeholder="Min. 4 karakter">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="empNama">Nama Lengkap</label>
+          <input type="text" id="empNama" required>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="empPeran">Peran Sistem</label>
+            <select id="empPeran">
+              <option value="Karyawan">Karyawan</option>
+              <option value="Atasan">Atasan / Supervisor</option>
+              <option value="Admin">Admin HR</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="empStatus">Status Akun</label>
+            <select id="empStatus">
+              <option value="Aktif">Aktif</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="empJabatan">Jabatan</label>
+            <input type="text" id="empJabatan" placeholder="Staff / Manager">
+          </div>
+          <div class="field-group">
+            <label for="empDepartemen">Departemen</label>
+            <input type="text" id="empDepartemen" placeholder="Operasional / HR">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="empAtasan">Atasan Langsung</label>
+            <select id="empAtasan"></select>
+          </div>
+          <div class="field-group">
+            <label for="empShift">Jadwal Shift</label>
+            <select id="empShift"></select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="empGaji">Gaji Pokok Bulanan (Rp)</label>
+          <input type="number" id="empGaji" min="0" step="50000" value="5000000">
+        </div>
+        <button type="submit" id="btnSaveEmployee" class="btn-primary-red btn-block">Simpan Akun Karyawan</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL SHIFT (ADMIN) -->
+  <div id="shiftModal" class="modal-overlay hidden">
+    <div class="modal-sheet sm">
+      <div class="modal-header">
+        <h3 id="shiftModalTitle">Pengaturan Shift</h3>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('shiftModal')">✕</button>
+      </div>
+      <form id="shiftForm" onsubmit="event.preventDefault(); submitShiftForm();" class="form-stack">
+        <input type="hidden" id="shiftId">
+        <div class="field-group">
+          <label for="shiftName">Nama Shift</label>
+          <input type="text" id="shiftName" placeholder="Contoh: Shift Pagi" required>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="shiftIn">Jam Masuk</label>
+            <input type="time" id="shiftIn" required>
+          </div>
+          <div class="field-group">
+            <label for="shiftOut">Jam Pulang</label>
+            <input type="time" id="shiftOut" required>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="shiftTol">Toleransi Telat (Menit)</label>
+            <input type="number" id="shiftTol" min="0" value="15" required>
+          </div>
+          <div class="field-group">
+            <label for="shiftStatus">Status</label>
+            <select id="shiftStatus">
+              <option value="Aktif">Aktif</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" id="btnSaveShift" class="btn-primary-red btn-block">Simpan Shift</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL ATUR GAJI KARYAWAN (ADMIN) -->
+  <div id="salaryModal" class="modal-overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 id="salModalTitle">Atur Rincian Gaji</h3>
+          <p id="salModalSub" class="muted-text"></p>
+        </div>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('salaryModal')">✕</button>
+      </div>
+      <form id="salaryForm" onsubmit="event.preventDefault(); submitSalaryForm();" class="form-stack">
+        <input type="hidden" id="salEmpId">
+        <input type="hidden" id="salPeriode">
+        <div class="field-group">
+          <label for="salPokok">Gaji Pokok Bulanan (Rp)</label>
+          <input type="number" id="salPokok" min="0" oninput="recalcSalaryPreview()" required>
+        </div>
+
+        <div class="sub-box">
+          <div class="sub-box-header">
+            <span>Tambahan / Tunjangan / Bonus</span>
+            <button type="button" class="btn-link" onclick="addSalaryComponentRow('add')">+ Baris</button>
+          </div>
+          <div id="salAddRows" class="comp-rows"></div>
+        </div>
+
+        <div class="sub-box">
+          <div class="sub-box-header">
+            <span>Potongan (BPJS, Kasbon, dll)</span>
+            <button type="button" class="btn-link" onclick="addSalaryComponentRow('ded')">+ Baris</button>
+          </div>
+          <div id="salDedRows" class="comp-rows"></div>
+        </div>
+
+        <div class="salary-total-preview">
+          <span>Estimasi Gaji Bersih (Take Home Pay)</span>
+          <strong id="salNetPreview">Rp 0</strong>
+        </div>
+
+        <div class="field-group">
+          <label for="salNote">Catatan Slip Gaji</label>
+          <input type="text" id="salNote" placeholder="Contoh: Transfer BCA tanggal 28">
+        </div>
+        <button type="submit" id="btnSaveSalary" class="btn-primary-red btn-block">Simpan &amp; Terbitkan Slip</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL PENGUMUMAN (ADMIN) -->
+  <div id="announcementModal" class="modal-overlay hidden">
+    <div class="modal-sheet sm">
+      <div class="modal-header">
+        <h3>Pengumuman Banner Home</h3>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('announcementModal')">✕</button>
+      </div>
+      <form id="announcementForm" onsubmit="event.preventDefault(); submitAnnouncementForm();" class="form-stack">
+        <input type="hidden" id="annId">
+        <div class="field-group">
+          <label for="annTitle">Judul Banner</label>
+          <input type="text" id="annTitle" required>
+        </div>
+        <div class="field-group">
+          <label for="annDesc">Isi Singkat</label>
+          <textarea id="annDesc" rows="2" required></textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="annBtn">Teks Tombol</label>
+            <input type="text" id="annBtn" value="Lihat Detail">
+          </div>
+          <div class="field-group">
+            <label for="annStatus">Status</label>
+            <select id="annStatus">
+              <option value="Aktif">Aktif</option>
+              <option value="Arsip">Arsip</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" id="btnSaveAnn" class="btn-primary-red btn-block">Simpan Pengumuman</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL MORE / OVERFLOW DRAWER (MOBILE) -->
+  <div id="moreDrawerModal" class="modal-overlay hidden">
+    <div class="modal-sheet sm">
+      <div class="modal-header">
+        <h3>Semua Menu Informa</h3>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('moreDrawerModal')">✕</button>
+      </div>
+      <div class="drawer-menu-list" id="moreDrawerList"></div>
+    </div>
+  </div>
+
+  <!-- MODAL PREVIEW FOTO -->
+  <div id="photoModal" class="modal-overlay hidden" onclick="closeModal('photoModal')">
+    <div class="modal-sheet sm" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="photoModalTitle">Bukti Foto</h3>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('photoModal')">✕</button>
+      </div>
+      <img id="photoModalImg" src="" alt="Preview" class="modal-full-img">
+      <div class="mt-12 text-center">
+        <a id="photoModalLink" href="#" target="_blank" rel="noopener" class="btn-link">Buka Gambar Ukuran Penuh</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PREVIEW & CETAK PDF KOP SURAT -->
+  <div id="printPreviewModal" class="modal-overlay hidden">
+    <div class="modal-sheet lg">
+      <div class="modal-header no-print">
+        <div>
+          <h3 id="printModalTitle">Preview Dokumen PDF</h3>
+          <p class="muted-text">Siap cetak kertas A4 dengan Kop Surat resmi</p>
+        </div>
+        <div class="toolbar-inline">
+          <button type="button" class="btn-secondary btn-sm" onclick="triggerBrowserPrint()">Cetak / Print</button>
+          <button type="button" id="btnDownloadPdfFile" class="btn-primary-red btn-sm" onclick="downloadActualPdf()">Download PDF</button>
+          <button type="button" class="btn-icon-ghost" onclick="closeModal('printPreviewModal')">✕</button>
+        </div>
+      </div>
+      <div class="print-scroll-wrap">
+        <div id="printSheetArea" class="a4-sheet"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PROSES APPROVAL (ATASAN/ADMIN) -->
+  <div id="approvalModal" class="modal-overlay hidden">
+    <div class="modal-sheet sm">
+      <div class="modal-header">
+        <h3 id="appModalTitle">Proses Persetujuan</h3>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('approvalModal')">✕</button>
+      </div>
+      <form id="approvalForm" onsubmit="event.preventDefault(); submitApprovalDecision();" class="form-stack">
+        <input type="hidden" id="appTargetType">
+        <input type="hidden" id="appTargetId">
+        <input type="hidden" id="appDecision">
+        <div class="field-group">
+          <label for="appNote">Catatan Atasan</label>
+          <textarea id="appNote" rows="2" placeholder="Opsional: tuliskan catatan persetujuan atau alasan penolakan..."></textarea>
+        </div>
+        <button type="submit" id="btnConfirmApproval" class="btn-primary-red btn-block">Konfirmasi</button>
+      </form>
+    </div>
+  </div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
