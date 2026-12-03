@@ -955,20 +955,20 @@
         : '';
 
       html += '<tr>' +
-        '<td><div style="display:flex;align-items:center;gap:8px;">' +
+        '<td class="td-primary-card" data-label="Karyawan"><div style="display:flex;align-items:center;gap:10px;">' +
           renderAvatarHtml(r.fotoUrl, r.namaLengkap, 'sm') +
           '<div><div class="cell-title">' + escHtml(r.namaLengkap) + '</div><div class="cell-sub">' + escHtml(r.peran) + ' • ' + escHtml(r.idKaryawan) + '</div></div>' +
         '</div></td>' +
-        '<td><div class="cell-title">' + escHtml(r.jabatan || '-') + '</div><div class="cell-sub">' + escHtml(r.departemen || '-') + '</div></td>' +
-        '<td><span class="badge-pill ' + badgeCls + '">' + escHtml(r.statusHarian) + '</span>' +
+        '<td data-label="Jabatan &amp; Divisi"><div><div class="cell-title">' + escHtml(r.jabatan || '-') + '</div><div class="cell-sub">' + escHtml(r.departemen || '-') + '</div></div></td>' +
+        '<td data-label="Status Hari Ini"><div><span class="badge-pill ' + badgeCls + '">' + escHtml(r.statusHarian) + '</span>' +
           (r.statusKehadiran ? '<div class="cell-sub">' + escHtml(r.statusKehadiran) + '</div>' : '') +
-        '</td>' +
-        '<td>' + thumbHtml + '<span>' + escHtml(jamInfo) + '</span>' +
+        '</div></td>' +
+        '<td data-label="Jam &amp; Lokasi"><div>' + thumbHtml + '<span>' + escHtml(jamInfo) + '</span>' +
           (r.statusLokasiMasuk ? '<div class="cell-sub">' + escHtml(r.statusLokasiMasuk) + '</div>' : '') +
-        '</td>';
+        '</div></td>';
 
       if (isAdmin) {
-        html += '<td><button type="button" class="btn-secondary btn-sm" data-id="' + escHtml(r.idKaryawan) + '" onclick="openEmployeeModal(this.getAttribute(\'data-id\'))">Edit Akun</button></td>';
+        html += '<td data-label="Kelola Akun"><button type="button" class="btn-secondary btn-sm" data-id="' + escHtml(r.idKaryawan) + '" onclick="openEmployeeModal(this.getAttribute(\'data-id\'))">Edit Akun</button></td>';
       }
       html += '</tr>';
     }
@@ -1121,20 +1121,20 @@
       var lokInCls = (r.statusLokasiMasuk === 'Luar Radius') ? 'red' : 'neutral';
 
       html += '<tr>' +
-        '<td><div class="cell-title">' + escHtml(r.tanggal) + '</div><div class="cell-sub">' + escHtml(r.idAbsensi) + '</div></td>' +
-        '<td><div class="cell-title">' + escHtml(r.namaKaryawan) + '</div><div class="cell-sub">' + escHtml(r.namaShift) + '</div></td>' +
-        '<td>' + inPhoto + '<b>' + escHtml(r.waktuMasuk ? r.waktuMasuk.slice(11, 16) : '-') + '</b>' +
+        '<td class="td-primary-card" data-label="Tanggal &amp; ID"><div class="cell-title">' + escHtml(r.tanggal) + '</div><div class="cell-sub">' + escHtml(r.idAbsensi) + '</div></td>' +
+        '<td data-label="Karyawan &amp; Shift"><div><div class="cell-title">' + escHtml(r.namaKaryawan) + '</div><div class="cell-sub">' + escHtml(r.namaShift) + '</div></div></td>' +
+        '<td data-label="Absen Masuk"><div>' + inPhoto + '<b>' + escHtml(r.waktuMasuk ? r.waktuMasuk.slice(11, 16) : '-') + '</b>' +
           '<div class="cell-sub"><span class="badge-pill ' + lokInCls + '">' + escHtml(r.statusLokasiMasuk + ' (' + r.jarakMasukMeter + 'm)') + '</span></div>' +
           (r.alasanMasukLuar && r.alasanMasukLuar !== '-' ? '<div class="cell-sub">Alasan: ' + escHtml(r.alasanMasukLuar) + '</div>' : '') +
-        '</td>' +
-        '<td>' + (r.waktuPulang
+        '</div></td>' +
+        '<td data-label="Absen Pulang"><div>' + (r.waktuPulang
           ? (outPhoto + '<b>' + escHtml(r.waktuPulang.slice(11, 16)) + '</b><div class="cell-sub">' + escHtml(r.statusLokasiPulang + ' (' + r.jarakPulangMeter + 'm)') + '</div>' +
             (r.alasanPulangLuar && r.alasanPulangLuar !== '-' ? '<div class="cell-sub">Alasan: ' + escHtml(r.alasanPulangLuar) + '</div>' : ''))
           : '<span class="badge-pill blue">Aktif Bekerja</span>') +
-        '</td>' +
-        '<td><span class="badge-pill ' + statCls + '">' + escHtml(r.statusKehadiran) + '</span>' +
+        '</div></td>' +
+        '<td data-label="Durasi &amp; Status"><div><span class="badge-pill ' + statCls + '">' + escHtml(r.statusKehadiran) + '</span>' +
           '<div class="cell-sub">' + (r.durasiMenit ? formatDurationMinutes(r.durasiMenit) : '-') + '</div>' +
-        '</td>' +
+        '</div></td>' +
       '</tr>';
     }
     tbody.innerHTML = html;
@@ -1483,11 +1483,11 @@
         : '<span class="badge-pill neutral">Draft Pokok</span>';
 
       html += '<tr>' +
-        '<td><div class="cell-title">' + escHtml(r.namaKaryawan) + '</div><div class="cell-sub">' + escHtml(r.jabatan || '-') + ' • ' + badge + '</div></td>' +
-        '<td><b>' + escHtml(formatRupiah(r.gajiPokok)) + '</b></td>' +
-        '<td><div class="text-emerald">+ ' + escHtml(formatRupiah(r.totalTambahan)) + '</div><div class="text-amber">- ' + escHtml(formatRupiah(r.totalPotongan)) + '</div></td>' +
-        '<td><strong style="color:var(--red-dark);">' + escHtml(formatRupiah(r.gajiBersih)) + '</strong></td>' +
-        '<td><div class="toolbar-inline">' +
+        '<td class="td-primary-card" data-label="Karyawan"><div class="cell-title">' + escHtml(r.namaKaryawan) + '</div><div class="cell-sub">' + escHtml(r.jabatan || '-') + ' • ' + badge + '</div></td>' +
+        '<td data-label="Gaji Pokok"><b class="money-nowrap">' + escHtml(formatRupiah(r.gajiPokok)) + '</b></td>' +
+        '<td data-label="Tambahan / Potongan"><div><div class="text-emerald money-nowrap">+ ' + escHtml(formatRupiah(r.totalTambahan)) + '</div><br><div class="text-amber money-nowrap">- ' + escHtml(formatRupiah(r.totalPotongan)) + '</div></div></td>' +
+        '<td data-label="Gaji Bersih (THP)"><strong class="money-nowrap" style="color:var(--red-dark);">' + escHtml(formatRupiah(r.gajiBersih)) + '</strong></td>' +
+        '<td data-label="Aksi"><div class="toolbar-inline">' +
           '<button type="button" class="btn-primary-red btn-sm" data-id="' + escHtml(r.idKaryawan) + '" onclick="openPayslipPdfById(this.getAttribute(\'data-id\'))">Slip PDF</button>' +
           (isAdmin ? '<button type="button" class="btn-secondary btn-sm" data-id="' + escHtml(r.idKaryawan) + '" onclick="openSalaryModal(this.getAttribute(\'data-id\'))">Atur Gaji</button>' : '') +
         '</div></td>' +

@@ -342,7 +342,7 @@
       <!-- =============================================================== -->
       <section id="viewTeam" class="view-section">
         <div class="panel-card">
-          <div class="toolbar-row">
+          <div class="toolbar-row wrap">
             <div class="search-box">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input type="text" id="teamSearchInput" placeholder="Cari nama, jabatan, divisi..." oninput="filterTeamView()">
@@ -472,7 +472,7 @@
           </div>
 
           <div class="panel-card">
-            <div class="toolbar-row">
+            <div class="toolbar-row wrap">
               <h3 class="card-section-title" id="leaveListHeading">Riwayat Pengajuan</h3>
               <select id="leaveStatusFilter" onchange="loadLeaves(true)">
                 <option value="ALL">Semua Status</option>
@@ -566,7 +566,7 @@
         <div class="two-col-layout">
           <!-- Peta Leaflet.js -->
           <div class="panel-card">
-            <div class="toolbar-row">
+            <div class="toolbar-row wrap">
               <div>
                 <h3 class="card-section-title">Titik Kantor &amp; Radius GPS (Leaflet.js)</h3>
                 <p class="muted-text">Geser pin biru atau klik di peta untuk menentukan titik kantor.</p>
@@ -623,7 +623,7 @@
           <!-- Master Multi-Shift & Pengumuman -->
           <div class="stack-col">
             <div class="panel-card">
-              <div class="toolbar-row">
+              <div class="toolbar-row wrap">
                 <h3 class="card-section-title">Master Multi-Shift</h3>
                 <button type="button" class="btn-primary-red btn-sm" onclick="openShiftModal(null)">+ Shift Baru</button>
               </div>
@@ -631,7 +631,7 @@
             </div>
 
             <div class="panel-card">
-              <div class="toolbar-row">
+              <div class="toolbar-row wrap">
                 <h3 class="card-section-title">Banner Pengumuman Home</h3>
                 <button type="button" class="btn-secondary btn-sm" onclick="openAnnouncementModal(null)">+ Info</button>
               </div>
