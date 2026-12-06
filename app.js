@@ -721,17 +721,51 @@
     document.getElementById('attSelfiePreview').src = '';
     document.getElementById('attCameraBtnText').textContent = 'Ambil Foto Selfie (Kamera HP)';
     document.getElementById('attOutsideReason').value = '';
-    document.getElementById('attReasonBox').classList.add('hidden');
+    updateAttendanceReasonVisibility(false);
 
     document.getElementById('attModalTitle').textContent = (mode === 'in') ? 'Absen Masuk (Clock In)' : 'Absen Pulang (Clock Out)';
     document.getElementById('attendanceModal').classList.remove('hidden');
     refreshAttendanceGps();
   }
 
+  function isClockInLateNow() {
+    if (APP.attMode !== 'in' || !APP.shift || !APP.shift.jamMasuk) return false;
+    var jkt = new Date(Date.now() + 7 * 3600 * 1000);
+    var nowMinutes = jkt.getUTCHours() * 60 + jkt.getUTCMinutes();
+    var parts = String(APP.shift.jamMasuk).split(':');
+    var shiftMinutes = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+    var tol = parseInt(APP.shift.toleransiMenit, 10) || 0;
+    return nowMinutes > (shiftMinutes + tol);
+  }
+
+  function updateAttendanceReasonVisibility(isOutside) {
+    var reasonBox = document.getElementById('attReasonBox');
+    var reasonLabel = document.getElementById('attReasonLabel');
+    var reasonInput = document.getElementById('attOutsideReason');
+    var isLate = isClockInLateNow();
+
+    if (isOutside || isLate) {
+      reasonBox.classList.remove('hidden');
+      reasonInput.required = true;
+      if (isOutside && isLate) {
+        reasonLabel.innerHTML = 'Alasan Terlambat &amp; Absen di Luar Radius <span class="req">*</span>';
+        reasonInput.placeholder = 'Contoh: Macet di perjalanan / tugas luar di lokasi klien...';
+      } else if (isOutside) {
+        reasonLabel.innerHTML = 'Alasan Absen di Luar Radius Kantor <span class="req">*</span>';
+        reasonInput.placeholder = 'Contoh: Kunjungan klien / tugas lapangan / WFH disetujui...';
+      } else {
+        reasonLabel.innerHTML = 'Alasan Keterlambatan <span class="req">*</span>';
+        reasonInput.placeholder = 'Contoh: Kendala transportasi / urusan keluarga mendesak...';
+      }
+    } else {
+      reasonBox.classList.add('hidden');
+      reasonInput.required = false;
+    }
+  }
+
   function refreshAttendanceGps() {
     var badge = document.getElementById('attGpsStatusBadge');
     var detail = document.getElementById('attGpsDetail');
-    var reasonBox = document.getElementById('attReasonBox');
 
     badge.className = 'badge-pill neutral';
     badge.textContent = 'Mengambil titik GPS...';
@@ -753,18 +787,20 @@
         var office = APP.office || { latitude: -6.2246, longitude: 106.8096, radiusMeter: 150 };
         var dist = haversineMeters(lat, lng, office.latitude, office.longitude);
         var isOutside = dist > office.radiusMeter;
+        var isLate = isClockInLateNow();
 
         if (isOutside) {
           badge.className = 'badge-pill red';
           badge.textContent = 'Di Luar Radius (' + dist + ' m)';
           detail.textContent = 'Batas kantor ' + office.radiusMeter + ' m. Alasan absen di luar lokasi wajib diisi.';
-          reasonBox.classList.remove('hidden');
         } else {
           badge.className = 'badge-pill green';
           badge.textContent = 'Dalam Radius (' + dist + ' m)';
-          detail.textContent = 'Koordinat terdeteksi: ' + lat.toFixed(5) + ', ' + lng.toFixed(5);
-          reasonBox.classList.add('hidden');
+          detail.textContent = isLate
+            ? 'Anda melewati jam masuk (' + APP.shift.jamMasuk + '). Wajib isi alasan keterlambatan.'
+            : 'Koordinat terdeteksi: ' + lat.toFixed(5) + ', ' + lng.toFixed(5);
         }
+        updateAttendanceReasonVisibility(isOutside);
       },
       function(err) {
         APP.currentGps = null;
@@ -825,10 +861,16 @@
 
     var office = APP.office || { latitude: -6.2246, longitude: 106.8096, radiusMeter: 150 };
     var dist = haversineMeters(APP.currentGps.lat, APP.currentGps.lng, office.latitude, office.longitude);
+    var isOutside = dist > office.radiusMeter;
+    var isLate = isClockInLateNow();
     var reason = document.getElementById('attOutsideReason').value.trim();
 
-    if (dist > office.radiusMeter && reason.length < 5) {
-      showToast('Anda berada di luar radius kantor. Wajib isi alasan minimal 5 karakter.', 'error');
+    if ((isOutside || isLate) && reason.length < 5) {
+      updateAttendanceReasonVisibility(isOutside);
+      var msgWarn = (isOutside && isLate)
+        ? 'Anda terlambat & di luar radius kantor. Wajib isi alasan minimal 5 karakter.'
+        : (isOutside ? 'Anda berada di luar radius kantor. Wajib isi alasan minimal 5 karakter.' : 'Anda tercatat terlambat. Wajib isi alasan keterlambatan minimal 5 karakter.');
+      showToast(msgWarn, 'error');
       document.getElementById('attOutsideReason').focus();
       return;
     }
