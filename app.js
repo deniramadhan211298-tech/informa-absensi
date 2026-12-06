@@ -46,32 +46,25 @@
   // =========================================================================
   // SAFE SERVER CALLER & UTILITIES
   // =========================================================================
-  function getGasApiUrl() {
-    var cfg = (window.INFORMA_CONFIG && window.INFORMA_CONFIG.GAS_API_URL) ? String(window.INFORMA_CONFIG.GAS_API_URL).trim() : '';
-    if (cfg && cfg.indexOf('PASTE_URL') === -1 && cfg.indexOf('http') === 0) {
-      return cfg;
+  function getApiEndpoint() {
+    var cfg = window.INFORMA_CONFIG || {};
+    var apiUrl = cfg.API_URL ? String(cfg.API_URL).trim() : '';
+    if (apiUrl) return apiUrl;
+
+    var gasUrl = cfg.GAS_API_URL ? String(cfg.GAS_API_URL).trim() : '';
+    if (gasUrl && gasUrl.indexOf('PASTE_URL') === -1 && gasUrl.indexOf('http') === 0) {
+      return gasUrl;
     }
-    try {
-      var saved = localStorage.getItem('INFORMA_GAS_API_URL') || '';
-      if (saved && saved.indexOf('http') === 0) return saved;
-    } catch (e) {}
-    return '';
+    return '/api/gateway';
   }
 
   function saveVercelGasUrl() {
     var inp = document.getElementById('vercelGasUrlInput');
     var url = inp ? inp.value.trim() : '';
-    if (!url || url.indexOf('https://script.google.com/') !== 0) {
-      showToast('Masukkan URL Web App Google Apps Script yang valid (awalan https://script.google.com/).', 'error');
-      return;
-    }
-    try { localStorage.setItem('INFORMA_GAS_API_URL', url); } catch (e) {}
+    if (!url) return;
+    window.INFORMA_CONFIG = { API_URL: url };
     var box = document.getElementById('vercelConfigBox');
     if (box) box.classList.add('hidden');
-    showToast('URL Backend berhasil disimpan! Memuat branding...', 'success');
-    callServer('getPublicBranding').then(function(b) {
-      if (b && b.logoKopUrl) applyBrandLogo(b.logoKopUrl);
-    }).catch(function(err) { showToast(err.message, 'error'); });
   }
 
   function callServer(fnName) {
@@ -88,17 +81,14 @@
         return;
       }
 
-      var apiUrl = getGasApiUrl();
-      if (!apiUrl) {
-        var box = document.getElementById('vercelConfigBox');
-        if (box) box.classList.remove('hidden');
-        reject(new Error('URL Backend Google Apps Script belum diatur di vercel/config.js.'));
-        return;
-      }
+      var apiUrl = getApiEndpoint();
+      var isExternalGas = (apiUrl.indexOf('https://script.google.com/') === 0);
 
       fetch(apiUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: {
+          'Content-Type': isExternalGas ? 'text/plain;charset=utf-8' : 'application/json;charset=utf-8'
+        },
         body: JSON.stringify({ action: fnName, args: args })
       })
         .then(function(res) {
@@ -112,7 +102,7 @@
           }
         })
         .catch(function(err) {
-          reject(new Error('Gagal terhubung ke server Apps Script: ' + (err && err.message ? err.message : String(err))));
+          reject(new Error('Gagal terhubung ke server API: ' + (err && err.message ? err.message : String(err))));
         });
     });
   }
