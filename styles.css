@@ -1215,3 +1215,57 @@
   font-weight: 700;
   color: #991B1B;
 }
+
+/* Single Column Layout & Clickable Profile Avatar */
+.two-col-layout.single-col { grid-template-columns: 1fr; }
+.avatar-clickable { cursor: pointer; position: relative; display: inline-flex; align-items: center; }
+.sidebar-user-chip.clickable { cursor: pointer; border-radius: 10px; padding: 4px; transition: var(--transition); }
+.sidebar-user-chip.clickable:hover { background: #F3F4F6; }
+.emp-photo-picker {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 12px; background: #F8FAFC;
+  border: 1px solid var(--border-light); border-radius: 12px;
+}
+
+/* WhatsApp-Style Interactive Image Positioner / Cropper */
+.crop-stage {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  height: 240px;
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #1F2937;
+  background-image: linear-gradient(45deg, #273244 25%, transparent 25%),
+    linear-gradient(-45deg, #273244 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #273244 75%),
+    linear-gradient(-45deg, transparent 75%, #273244 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  border: 2px solid var(--border-light);
+}
+.crop-stage:active { cursor: grabbing; }
+.crop-stage canvas { width: 100%; height: 100%; display: block; }
+.crop-guide-overlay {
+  position: absolute; inset: 0; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.crop-guide-circle {
+  width: 196px; height: 196px; border-radius: 50%;
+  border: 2px dashed rgba(255,255,255,0.92);
+  box-shadow: 0 0 0 999px rgba(17,24,39,0.52);
+}
+.crop-guide-rect {
+  width: 260px; height: 130px; border-radius: 12px;
+  border: 2px dashed rgba(255,255,255,0.92);
+  box-shadow: 0 0 0 999px rgba(17,24,39,0.45);
+}
+.crop-zoom-row {
+  display: flex; align-items: center; gap: 10px;
+  max-width: 320px; margin: 12px auto 0;
+}
+.crop-zoom-row input[type="range"] { flex: 1; padding: 0; border: none; box-shadow: none; }

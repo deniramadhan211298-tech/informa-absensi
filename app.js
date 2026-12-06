@@ -19,6 +19,10 @@
     currentGps: null,
     attMode: 'in',
     pendingSelfieBase64: '',
+    pendingLogoBase64: '',
+    pendingEmpPhotoBase64: '',
+    pendingMyProfileBase64: '',
+    confirmCallback: null,
     leaveScope: 'mine',
     overtimeScope: 'mine',
     logsOffset: 0,
@@ -364,6 +368,15 @@
       mgrEls[j].classList.toggle('hidden', !isManager);
     }
 
+    var nonAdminEls = document.querySelectorAll('.non-admin-only');
+    for (var k = 0; k < nonAdminEls.length; k++) {
+      nonAdminEls[k].classList.toggle('hidden', isAdmin);
+    }
+    var leavesGrid = document.getElementById('leavesLayoutGrid');
+    if (leavesGrid) leavesGrid.classList.toggle('single-col', isAdmin);
+    var otGrid = document.getElementById('overtimesLayoutGrid');
+    if (otGrid) otGrid.classList.toggle('single-col', isAdmin);
+
     var roleSub = document.getElementById('sidebarRoleLabel');
     if (roleSub) roleSub.textContent = role + ' Panel';
 
@@ -624,9 +637,13 @@
     // Load data menggunakan Client In-Memory Cache jika tersedia
     if (viewName === 'team') loadTeamView(false);
     else if (viewName === 'logs') loadAttendanceLogs(false);
-    else if (viewName === 'leaves') loadLeaves(false);
-    else if (viewName === 'overtimes') loadOvertimes(false);
-    else if (viewName === 'payroll') loadPayroll(false);
+    else if (viewName === 'leaves') {
+      if (APP.user && APP.user.peran === 'Admin') switchLeaveScope('approval');
+      else switchLeaveScope(APP.leaveScope || 'mine');
+    } else if (viewName === 'overtimes') {
+      if (APP.user && APP.user.peran === 'Admin') switchOvertimeScope('approval');
+      else switchOvertimeScope(APP.overtimeScope || 'mine');
+    } else if (viewName === 'payroll') loadPayroll(false);
     else if (viewName === 'office') loadOfficeAdminView(false);
   }
 
@@ -652,24 +669,34 @@
     var isAdmin = APP.user && APP.user.peran === 'Admin';
     var isManager = APP.user && (APP.user.peran === 'Admin' || APP.user.peran === 'Atasan');
     var items = [
+      { label: 'Foto Profil Saya', action: 'profile' },
       { label: 'Daftar Karyawan & Status Masuk/Cuti', view: 'team' },
-      { label: 'Rekap Kehadiran & Download PDF', view: 'logs' },
-      { label: 'Ajukan Cuti / Izin / Sakit', view: 'leaves' },
-      { label: 'Ajukan Lembur (Overtime)', view: 'overtimes' },
-      { label: 'Slip Gaji PDF Berkop Surat', view: 'payroll' }
+      { label: 'Rekap Kehadiran & Download PDF', view: 'logs' }
     ];
+    if (!isAdmin) {
+      items.push({ label: 'Ajukan Cuti / Izin / Sakit', view: 'leaves' });
+      items.push({ label: 'Ajukan Lembur (Overtime)', view: 'overtimes' });
+    }
+    items.push({ label: 'Slip Gaji PDF Berkop Surat', view: 'payroll' });
     if (isManager) {
-      items.push({ label: 'Persetujuan Cuti & Lembur Tim (' + APP.pendingApprovalsCount + ')', action: 'approval' });
+      items.push({ label: (isAdmin ? 'Monitoring & ACC Cuti/Izin/Sakit (' : 'Persetujuan Cuti Bawahan (') + APP.pendingApprovalsCount + ')', action: 'approvalLeaves' });
+      items.push({ label: isAdmin ? 'Monitoring & ACC Lembur' : 'Persetujuan Lembur Bawahan', action: 'approvalOvertimes' });
     }
     if (isAdmin) {
-      items.push({ label: 'Atur Lokasi Kantor (Leaflet.js) & Kop Surat', view: 'office' });
+      items.push({ label: 'Atur Lokasi Kantor (Leaflet.js), Shift & Kop', view: 'office' });
     }
 
     var html = '';
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
-      if (it.action === 'approval') {
+      if (it.action === 'profile') {
+        html += '<button type="button" class="drawer-menu-btn" onclick="closeModal(\'moreDrawerModal\');openProfilePhotoModal();">' +
+          '<span>' + escHtml(it.label) + '</span><span>&rsaquo;</span></button>';
+      } else if (it.action === 'approvalLeaves') {
         html += '<button type="button" class="drawer-menu-btn" onclick="closeModal(\'moreDrawerModal\');APP.leaveScope=\'approval\';navigateTo(\'leaves\');">' +
+          '<span>' + escHtml(it.label) + '</span><span>&rsaquo;</span></button>';
+      } else if (it.action === 'approvalOvertimes') {
+        html += '<button type="button" class="drawer-menu-btn" onclick="closeModal(\'moreDrawerModal\');APP.overtimeScope=\'approval\';navigateTo(\'overtimes\');">' +
           '<span>' + escHtml(it.label) + '</span><span>&rsaquo;</span></button>';
       } else {
         html += '<button type="button" class="drawer-menu-btn" onclick="closeModal(\'moreDrawerModal\');navigateTo(\'' + it.view + '\');">' +
@@ -991,7 +1018,7 @@
           renderAvatarHtml(r.fotoUrl, r.namaLengkap, 'sm') +
           '<div><div class="cell-title">' + escHtml(r.namaLengkap) + '</div><div class="cell-sub">' + escHtml(r.peran) + ' • ' + escHtml(r.idKaryawan) + '</div></div>' +
         '</div></td>' +
-        '<td data-label="Jabatan &amp; Divisi"><div><div class="cell-title">' + escHtml(r.jabatan || '-') + '</div><div class="cell-sub">' + escHtml(r.departemen || '-') + '</div></div></td>' +
+        '<td data-label="Jabatan &amp; Divisi"><div><div class="cell-title">' + escHtml(r.jabatan || '-') + '</div><div class="cell-sub">' + escHtml(r.departemen || '-') + ' • Atasan: ' + escHtml(r.namaAtasan || '-') + '</div></div></td>' +
         '<td data-label="Status Hari Ini"><div><span class="badge-pill ' + badgeCls + '">' + escHtml(r.statusHarian) + '</span>' +
           (r.statusKehadiran ? '<div class="cell-sub">' + escHtml(r.statusKehadiran) + '</div>' : '') +
         '</div></td>' +
@@ -1013,6 +1040,7 @@
 
     var supHtml = '<option value="">-- Tanpa Atasan --</option>';
     for (var s = 0; s < sups.length; s++) {
+      if (empId && sups[s].idKaryawan === empId) continue;
       supHtml += '<option value="' + escHtml(sups[s].idKaryawan) + '">' + escHtml(sups[s].namaLengkap + ' (' + sups[s].peran + ')') + '</option>';
     }
     document.getElementById('empAtasan').innerHTML = supHtml;
@@ -1022,6 +1050,10 @@
       shHtml += '<option value="' + escHtml(shifts[k].idShift) + '">' + escHtml(shifts[k].namaShift + ' (' + shifts[k].jamMasuk + '-' + shifts[k].jamPulang + ')') + '</option>';
     }
     document.getElementById('empShift').innerHTML = shHtml;
+
+    APP.pendingEmpPhotoBase64 = '';
+    var empFotoInp = document.getElementById('empFotoFile');
+    if (empFotoInp) empFotoInp.value = '';
 
     var found = null;
     if (empId && APP.employeesMeta.items) {
@@ -1033,6 +1065,7 @@
       }
     }
 
+    var previewEl = document.getElementById('empPhotoPreview');
     if (found) {
       document.getElementById('empModalTitle').textContent = 'Edit Akun: ' + found.namaLengkap;
       document.getElementById('empId').value = found.idKaryawan;
@@ -1046,14 +1079,29 @@
       document.getElementById('empAtasan').value = found.idAtasan || '';
       document.getElementById('empShift').value = found.idShift || '';
       document.getElementById('empGaji').value = found.gajiTetap || 0;
+      if (previewEl) previewEl.outerHTML = renderAvatarHtml(found.fotoProfilUrl, found.namaLengkap, 'lg').replace('class="', 'id="empPhotoPreview" class="');
     } else {
       document.getElementById('empModalTitle').textContent = 'Tambah Akun Karyawan Baru';
       document.getElementById('employeeForm').reset();
       document.getElementById('empId').value = '';
       document.getElementById('empGaji').value = 5000000;
+      if (previewEl) previewEl.outerHTML = renderAvatarHtml('', 'Baru', 'lg').replace('class="', 'id="empPhotoPreview" class="');
     }
 
     document.getElementById('employeeModal').classList.remove('hidden');
+  }
+
+  function handleEmployeePhotoSelected(event) {
+    var file = event.target.files && event.target.files[0];
+    if (!file) return;
+    openImageCropper('avatar', file, function(croppedDataUrl) {
+      APP.pendingEmpPhotoBase64 = croppedDataUrl;
+      var previewEl = document.getElementById('empPhotoPreview');
+      if (previewEl) previewEl.outerHTML = renderAvatarHtml(croppedDataUrl, 'Foto', 'lg').replace('class="', 'id="empPhotoPreview" class="');
+    }, function() {
+      var inp = document.getElementById('empFotoFile');
+      if (inp) inp.value = '';
+    });
   }
 
   function submitEmployeeForm() {
@@ -1068,7 +1116,8 @@
       departemen: document.getElementById('empDepartemen').value.trim(),
       idAtasan: document.getElementById('empAtasan').value,
       idShift: document.getElementById('empShift').value,
-      gajiTetap: document.getElementById('empGaji').value
+      gajiTetap: document.getElementById('empGaji').value,
+      fotoBase64: APP.pendingEmpPhotoBase64 || ''
     };
 
     setBtnLoading('btnSaveEmployee', true, 'Menyimpan...');
@@ -1230,13 +1279,17 @@
   // VIEW 4: CUTI / IZIN / SAKIT + LAMPIRAN + APPROVAL ATASAN
   // =========================================================================
   function switchLeaveScope(scope) {
+    if (APP.user && APP.user.peran === 'Admin') scope = 'approval';
     APP.leaveScope = scope;
     var btns = document.querySelectorAll('#leaveScopeTabs .tab-pill');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-scope') === scope);
     }
-    document.getElementById('leaveFormCard').classList.toggle('hidden', scope === 'approval');
-    document.getElementById('leaveListHeading').textContent = (scope === 'approval') ? 'Daftar Menunggu Persetujuan Atasan' : 'Riwayat Pengajuan Saya';
+    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    document.getElementById('leaveFormCard').classList.toggle('hidden', isAdmin || scope === 'approval');
+    document.getElementById('leaveListHeading').textContent = (scope === 'approval')
+      ? (isAdmin ? 'Monitoring Semua Pengajuan & ACC Bawahan' : 'Daftar Persetujuan Tim Bawahan')
+      : 'Riwayat Pengajuan Saya';
     loadLeaves(false);
   }
 
@@ -1280,10 +1333,14 @@
 
       var actionHtml = '';
       if (isApproverView && item.statusApproval === 'Menunggu') {
-        actionHtml = '<div class="list-card-actions">' +
-          '<button type="button" class="btn-primary-red btn-sm" data-id="' + escHtml(item.idPengajuan) + '" onclick="openApprovalModal(\'leave\', this.getAttribute(\'data-id\'), \'Disetujui\')">Setujui</button>' +
-          '<button type="button" class="btn-outline-danger btn-sm" data-id="' + escHtml(item.idPengajuan) + '" onclick="openApprovalModal(\'leave\', this.getAttribute(\'data-id\'), \'Ditolak\')">Tolak</button>' +
-        '</div>';
+        if (item.canApprove) {
+          actionHtml = '<div class="list-card-actions">' +
+            '<button type="button" class="btn-primary-red btn-sm" data-id="' + escHtml(item.idPengajuan) + '" onclick="openApprovalModal(\'leave\', this.getAttribute(\'data-id\'), \'Disetujui\')">Setujui</button>' +
+            '<button type="button" class="btn-outline-danger btn-sm" data-id="' + escHtml(item.idPengajuan) + '" onclick="openApprovalModal(\'leave\', this.getAttribute(\'data-id\'), \'Ditolak\')">Tolak</button>' +
+          '</div>';
+        } else {
+          actionHtml = '<div class="cell-sub mt-12">Menunggu ACC Atasan Langsung: <b>' + escHtml(item.namaAtasan || '-') + '</b></div>';
+        }
       }
 
       html += '<div class="list-card-item">' +
@@ -1291,6 +1348,7 @@
           '<div>' +
             '<div class="cell-title">' + escHtml(item.namaKaryawan) + ' • ' + escHtml(item.jenis) + '</div>' +
             '<div class="cell-sub">' + escHtml(item.tanggalMulai) + ' s/d ' + escHtml(item.tanggalSelesai) + ' (' + escHtml(item.idPengajuan) + ')</div>' +
+            (isApproverView && item.namaAtasan ? '<div class="cell-sub">Atasan Langsung: <b>' + escHtml(item.namaAtasan) + '</b></div>' : '') +
           '</div>' +
           '<span class="badge-pill ' + cls + '">' + escHtml(item.statusApproval) + '</span>' +
         '</div>' +
@@ -1353,22 +1411,34 @@
   // VIEW 5: LEMBUR (OVERTIME)
   // =========================================================================
   function switchOvertimeScope(scope) {
+    if (APP.user && APP.user.peran === 'Admin') scope = 'approval';
     APP.overtimeScope = scope;
     var btns = document.querySelectorAll('#overtimeScopeTabs .tab-pill');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-scope') === scope);
     }
+    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    var otCard = document.getElementById('overtimeFormCard');
+    if (otCard) otCard.classList.toggle('hidden', isAdmin || scope === 'approval');
+    var otHeading = document.getElementById('overtimeListHeading');
+    if (otHeading) {
+      otHeading.textContent = (scope === 'approval')
+        ? (isAdmin ? 'Monitoring Semua Lembur & ACC Bawahan' : 'Persetujuan Lembur Bawahan')
+        : 'Daftar Lembur Saya';
+    }
     loadOvertimes(false);
   }
 
   function loadOvertimes(forceRefresh) {
-    var key = APP.overtimeScope;
+    var statusFEl = document.getElementById('overtimeStatusFilter');
+    var statusF = statusFEl ? statusFEl.value : 'ALL';
+    var key = APP.overtimeScope + '_' + statusF;
     if (!forceRefresh && APP.cache.overtimes[key]) {
       renderOvertimesList(APP.cache.overtimes[key]);
       return;
     }
 
-    callServer('getOvertimes', APP.token, { scope: APP.overtimeScope, status: 'ALL', limit: 30, offset: 0 })
+    callServer('getOvertimes', APP.token, { scope: APP.overtimeScope, status: statusF, limit: 30, offset: 0 })
       .then(function(res) {
         APP.cache.overtimes[key] = res.items;
         renderOvertimesList(res.items);
@@ -1390,16 +1460,22 @@
       var cls = (r.statusApproval === 'Disetujui') ? 'green' : (r.statusApproval === 'Ditolak' ? 'red' : 'amber');
       var actHtml = '';
       if (isApprover && r.statusApproval === 'Menunggu') {
-        actHtml = '<div class="list-card-actions">' +
-          '<button type="button" class="btn-primary-red btn-sm" data-id="' + escHtml(r.idLembur) + '" onclick="openApprovalModal(\'overtime\', this.getAttribute(\'data-id\'), \'Disetujui\')">Setujui</button>' +
-          '<button type="button" class="btn-outline-danger btn-sm" data-id="' + escHtml(r.idLembur) + '" onclick="openApprovalModal(\'overtime\', this.getAttribute(\'data-id\'), \'Ditolak\')">Tolak</button>' +
-        '</div>';
+        if (r.canApprove) {
+          actHtml = '<div class="list-card-actions">' +
+            '<button type="button" class="btn-primary-red btn-sm" data-id="' + escHtml(r.idLembur) + '" onclick="openApprovalModal(\'overtime\', this.getAttribute(\'data-id\'), \'Disetujui\')">Setujui</button>' +
+            '<button type="button" class="btn-outline-danger btn-sm" data-id="' + escHtml(r.idLembur) + '" onclick="openApprovalModal(\'overtime\', this.getAttribute(\'data-id\'), \'Ditolak\')">Tolak</button>' +
+          '</div>';
+        } else {
+          actHtml = '<div class="cell-sub mt-12">Menunggu ACC Atasan Langsung: <b>' + escHtml(r.namaAtasan || '-') + '</b></div>';
+        }
       }
 
       html += '<div class="list-card-item">' +
         '<div class="list-card-top">' +
           '<div><div class="cell-title">' + escHtml(r.namaKaryawan) + '</div>' +
-          '<div class="cell-sub">' + escHtml(r.tanggalLembur + ' (' + r.jamMulai + ' - ' + r.jamSelesai + ') • ' + formatDurationMinutes(r.durasiMenit)) + '</div></div>' +
+          '<div class="cell-sub">' + escHtml(r.tanggalLembur + ' (' + r.jamMulai + ' - ' + r.jamSelesai + ') • ' + formatDurationMinutes(r.durasiMenit)) + '</div>' +
+          (isApprover && r.namaAtasan ? '<div class="cell-sub">Atasan Langsung: <b>' + escHtml(r.namaAtasan) + '</b></div>' : '') +
+          '</div>' +
           '<span class="badge-pill ' + cls + '">' + escHtml(r.statusApproval) + '</span>' +
         '</div>' +
         '<div class="mt-12" style="font-size:13px;">' + escHtml(r.alasan) + '</div>' +
@@ -1841,14 +1917,18 @@
   function previewSelectedBrandLogo(event) {
     var file = event.target.files && event.target.files[0];
     if (!file) return;
-    compressImageFile(file, 400, 0.9, function(dataUrl) {
+    openImageCropper('logo', file, function(croppedDataUrl) {
+      APP.pendingLogoBase64 = croppedDataUrl;
       var prevWrap = document.getElementById('kopLogoPreviewWrap');
       var prevImg = document.getElementById('kopLogoPreviewImg');
       if (prevWrap && prevImg) {
-        prevImg.src = dataUrl;
+        prevImg.src = croppedDataUrl;
         prevWrap.classList.remove('hidden');
       }
-    }, 'image/png');
+    }, function() {
+      var inp = document.getElementById('kopLogoFile');
+      if (inp) inp.value = '';
+    });
   }
 
   function resetCompanyLogo() {
@@ -1864,6 +1944,7 @@
     })
       .then(function(res) {
         APP.office = res.office;
+        APP.pendingLogoBase64 = '';
         document.getElementById('kopLogoFile').value = '';
         applyBrandLogo('');
         invalidateAllCaches();
@@ -1876,37 +1957,28 @@
 
   function saveOfficeForm() {
     var fileInp = document.getElementById('kopLogoFile');
-    var file = fileInp.files && fileInp.files[0];
-
     setBtnLoading('btnSaveOffice', true, 'Menyimpan pengaturan...');
 
-    function send(logoBase64) {
-      callServer('saveOfficeSettings', APP.token, {
-        latitude: document.getElementById('officeLat').value,
-        longitude: document.getElementById('officeLng').value,
-        radiusMeter: document.getElementById('officeRadius').value,
-        namaPerusahaan: document.getElementById('kopCompany').value.trim(),
-        alamatKop: document.getElementById('kopAddress').value.trim(),
-        kontakKop: document.getElementById('kopContact').value.trim(),
-        logoBase64: logoBase64 || ''
+    callServer('saveOfficeSettings', APP.token, {
+      latitude: document.getElementById('officeLat').value,
+      longitude: document.getElementById('officeLng').value,
+      radiusMeter: document.getElementById('officeRadius').value,
+      namaPerusahaan: document.getElementById('kopCompany').value.trim(),
+      alamatKop: document.getElementById('kopAddress').value.trim(),
+      kontakKop: document.getElementById('kopContact').value.trim(),
+      logoBase64: APP.pendingLogoBase64 || ''
+    })
+      .then(function(res) {
+        APP.office = res.office;
+        APP.pendingLogoBase64 = '';
+        fileInp.value = '';
+        applyBrandLogo(res.office.logoKopUrl);
+        invalidateAllCaches();
+        renderHomeView();
+        showToast('Lokasi kantor & kop surat berhasil disimpan.', 'success');
       })
-        .then(function(res) {
-          APP.office = res.office;
-          fileInp.value = '';
-          applyBrandLogo(res.office.logoKopUrl);
-          invalidateAllCaches();
-          renderHomeView();
-          showToast('Lokasi kantor & kop surat berhasil disimpan.', 'success');
-        })
-        .catch(function(err) { showToast(err.message, 'error'); })
-        .finally(function() { setBtnLoading('btnSaveOffice', false, '', 'Simpan Lokasi & Kop Surat'); });
-    }
-
-    if (file) {
-      compressImageFile(file, 400, 0.9, send, 'image/png');
-    } else {
-      send('');
-    }
+      .catch(function(err) { showToast(err.message, 'error'); })
+      .finally(function() { setBtnLoading('btnSaveOffice', false, '', 'Simpan Lokasi & Kop Surat'); });
   }
 
   function renderShiftsList(list) {
@@ -1922,11 +1994,240 @@
         '<div class="list-card-top">' +
           '<div><div class="cell-title">' + escHtml(s.namaShift) + '</div>' +
           '<div class="cell-sub">' + escHtml(s.jamMasuk + ' - ' + s.jamPulang) + ' • Toleransi ' + s.toleransiMenit + ' mnt</div></div>' +
-          '<button type="button" class="btn-secondary btn-sm" data-id="' + escHtml(s.idShift) + '" onclick="openShiftModal(this.getAttribute(\'data-id\'))">Edit</button>' +
+          '<div class="toolbar-inline">' +
+            '<button type="button" class="btn-secondary btn-sm" data-id="' + escHtml(s.idShift) + '" onclick="openShiftModal(this.getAttribute(\'data-id\'))">Edit</button>' +
+            (list.length > 1 ? '<button type="button" class="btn-outline-danger btn-sm" data-id="' + escHtml(s.idShift) + '" data-name="' + escHtml(s.namaShift) + '" onclick="confirmDeleteShift(this.getAttribute(\'data-id\'), this.getAttribute(\'data-name\'))">Hapus</button>' : '') +
+          '</div>' +
         '</div>' +
       '</div>';
     }
     c.innerHTML = html;
+  }
+
+  function confirmDeleteShift(shiftId, shiftName) {
+    openConfirmModal(
+      'Hapus Shift?',
+      'Yakin ingin menghapus "' + (shiftName || shiftId) + '"? Pastikan tidak ada karyawan yang sedang memakai shift ini.',
+      function() {
+        callServer('deleteShift', APP.token, { idShift: shiftId })
+          .then(function(res) {
+            APP.shiftsList = res.shifts;
+            if (APP.cache.office) APP.cache.office.shifts = res.shifts;
+            APP.cache.team = null;
+            renderShiftsList(res.shifts);
+            closeModal('confirmModal');
+            showToast(res.message || 'Shift berhasil dihapus.', 'success');
+          })
+          .catch(function(err) {
+            closeModal('confirmModal');
+            showToast(err.message, 'error');
+          });
+      }
+    );
+  }
+
+  // =========================================================================
+  // PROFIL FOTO SENDIRI, KONFIRMASI KUSTOM & CROPPER ALA WHATSAPP
+  // =========================================================================
+  function openProfilePhotoModal() {
+    if (!APP.user) return;
+    APP.pendingMyProfileBase64 = '';
+    var fileInp = document.getElementById('myProfileFile');
+    if (fileInp) fileInp.value = '';
+    var btn = document.getElementById('btnSaveMyProfile');
+    if (btn) btn.classList.add('hidden');
+    var prev = document.getElementById('myProfilePreview');
+    if (prev) prev.outerHTML = renderAvatarHtml(APP.user.fotoProfilUrl, APP.user.namaLengkap, 'lg').replace('class="', 'id="myProfilePreview" style="width:84px;height:84px;font-size:24px;" class="');
+    document.getElementById('profilePhotoModal').classList.remove('hidden');
+  }
+
+  function handleMyProfilePhotoSelected(event) {
+    var file = event.target.files && event.target.files[0];
+    if (!file) return;
+    openImageCropper('avatar', file, function(croppedDataUrl) {
+      APP.pendingMyProfileBase64 = croppedDataUrl;
+      var prev = document.getElementById('myProfilePreview');
+      if (prev) prev.outerHTML = renderAvatarHtml(croppedDataUrl, APP.user.namaLengkap, 'lg').replace('class="', 'id="myProfilePreview" style="width:84px;height:84px;font-size:24px;" class="');
+      document.getElementById('btnSaveMyProfile').classList.remove('hidden');
+    }, function() {
+      var fileInp = document.getElementById('myProfileFile');
+      if (fileInp) fileInp.value = '';
+    });
+  }
+
+  function saveMyProfilePhoto() {
+    if (!APP.pendingMyProfileBase64) return;
+    setBtnLoading('btnSaveMyProfile', true, 'Mengunggah foto...');
+    callServer('updateMyProfilePhoto', APP.token, { fotoBase64: APP.pendingMyProfileBase64 })
+      .then(function(res) {
+        APP.user.fotoProfilUrl = res.fotoProfilUrl;
+        APP.pendingMyProfileBase64 = '';
+        APP.cache.team = null;
+        renderRoleVisibility();
+        renderHomeView();
+        closeModal('profilePhotoModal');
+        showToast(res.message || 'Foto profil berhasil diperbarui.', 'success');
+      })
+      .catch(function(err) { showToast(err.message, 'error'); })
+      .finally(function() { setBtnLoading('btnSaveMyProfile', false, '', 'Simpan Foto Profil'); });
+  }
+
+  function openConfirmModal(title, message, onConfirm) {
+    APP.confirmCallback = onConfirm;
+    document.getElementById('confirmModalTitle').textContent = title || 'Konfirmasi';
+    document.getElementById('confirmModalMessage').textContent = message || '';
+    document.getElementById('confirmModal').classList.remove('hidden');
+  }
+
+  function executeConfirmedAction() {
+    if (typeof APP.confirmCallback === 'function') {
+      APP.confirmCallback();
+    } else {
+      closeModal('confirmModal');
+    }
+  }
+
+  var CROP = {
+    mode: 'avatar',
+    img: null,
+    baseScale: 1,
+    zoom: 1,
+    offsetX: 0,
+    offsetY: 0,
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    onDone: null,
+    onCancel: null,
+    eventsBound: false
+  };
+
+  function openImageCropper(mode, file, onDone, onCancel) {
+    CROP.mode = mode || 'avatar';
+    CROP.onDone = onDone;
+    CROP.onCancel = onCancel;
+    CROP.offsetX = 0;
+    CROP.offsetY = 0;
+    CROP.zoom = 1;
+
+    var guide = document.getElementById('cropGuideShape');
+    var titleEl = document.getElementById('cropModalTitle');
+    if (CROP.mode === 'logo') {
+      guide.className = 'crop-guide-rect';
+      titleEl.textContent = 'Atur Posisi & Zoom Logo';
+    } else {
+      guide.className = 'crop-guide-circle';
+      titleEl.textContent = 'Atur Posisi Foto Profil';
+    }
+
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var img = new Image();
+      img.onload = function() {
+        CROP.img = img;
+        var targetW = (CROP.mode === 'logo') ? 260 : 196;
+        var targetH = (CROP.mode === 'logo') ? 130 : 196;
+        CROP.baseScale = (CROP.mode === 'logo')
+          ? Math.min(targetW / img.width, targetH / img.height)
+          : Math.max(targetW / img.width, targetH / img.height);
+        document.getElementById('cropZoomRange').value = 1;
+        bindCropStageEvents();
+        drawCropCanvas();
+        document.getElementById('imageCropModal').classList.remove('hidden');
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function bindCropStageEvents() {
+    if (CROP.eventsBound) return;
+    CROP.eventsBound = true;
+    var stage = document.getElementById('cropStage');
+
+    stage.addEventListener('pointerdown', function(e) {
+      CROP.dragging = true;
+      CROP.startX = e.clientX - CROP.offsetX;
+      CROP.startY = e.clientY - CROP.offsetY;
+      if (stage.setPointerCapture) stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', function(e) {
+      if (!CROP.dragging) return;
+      CROP.offsetX = e.clientX - CROP.startX;
+      CROP.offsetY = e.clientY - CROP.startY;
+      drawCropCanvas();
+    });
+    var endDrag = function() { CROP.dragging = false; };
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+  }
+
+  function updateCropZoom(val) {
+    CROP.zoom = parseFloat(val) || 1;
+    drawCropCanvas();
+  }
+
+  function resetCropPosition() {
+    CROP.offsetX = 0;
+    CROP.offsetY = 0;
+    CROP.zoom = 1;
+    document.getElementById('cropZoomRange').value = 1;
+    drawCropCanvas();
+  }
+
+  function drawCropCanvas() {
+    var canvas = document.getElementById('cropCanvas');
+    if (!canvas || !CROP.img) return;
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    var scale = CROP.baseScale * CROP.zoom;
+    var drawW = CROP.img.width * scale;
+    var drawH = CROP.img.height * scale;
+    var dx = (canvas.width / 2) + CROP.offsetX - (drawW / 2);
+    var dy = (canvas.height / 2) + CROP.offsetY - (drawH / 2);
+    ctx.drawImage(CROP.img, dx, dy, drawW, drawH);
+  }
+
+  function cancelImageCrop() {
+    closeModal('imageCropModal');
+    if (typeof CROP.onCancel === 'function') CROP.onCancel();
+  }
+
+  function applyImageCrop() {
+    if (!CROP.img) return;
+    var stageW = 320;
+    var stageH = 240;
+    var guideW = (CROP.mode === 'logo') ? 260 : 196;
+    var guideH = (CROP.mode === 'logo') ? 130 : 196;
+    var outW = (CROP.mode === 'logo') ? 400 : 300;
+    var outH = (CROP.mode === 'logo') ? 200 : 300;
+
+    var ratio = outW / guideW;
+    var outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    var ctx = outCanvas.getContext('2d');
+
+    var scale = CROP.baseScale * CROP.zoom;
+    var drawW = CROP.img.width * scale;
+    var drawH = CROP.img.height * scale;
+    var stageImgX = (stageW / 2) + CROP.offsetX - (drawW / 2);
+    var stageImgY = (stageH / 2) + CROP.offsetY - (drawH / 2);
+
+    var guideLeft = (stageW - guideW) / 2;
+    var guideTop = (stageH - guideH) / 2;
+
+    var outX = (stageImgX - guideLeft) * ratio;
+    var outY = (stageImgY - guideTop) * ratio;
+    ctx.drawImage(CROP.img, outX, outY, drawW * ratio, drawH * ratio);
+
+    var dataUrl = (CROP.mode === 'logo')
+      ? outCanvas.toDataURL('image/png')
+      : outCanvas.toDataURL('image/jpeg', 0.86);
+
+    closeModal('imageCropModal');
+    if (typeof CROP.onDone === 'function') CROP.onDone(dataUrl);
   }
 
   function openShiftModal(shiftId) {

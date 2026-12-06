@@ -190,6 +190,15 @@ async function sbInsert(table, payload) {
   return Array.isArray(res.data) ? res.data[0] : res.data;
 }
 
+async function sbDelete(table, matchParams) {
+  var qs = buildQuery(matchParams);
+  await sbFetch('/rest/v1/' + table + qs, {
+    method: 'DELETE',
+    headers: { 'Prefer': 'return=representation' }
+  });
+  return true;
+}
+
 async function sbUpdate(table, matchParams, payload) {
   var qs = buildQuery(matchParams);
   var res = await sbFetch('/rest/v1/' + table + qs, {
@@ -213,6 +222,15 @@ async function sbUpsert(table, onConflictCol, payload) {
     body: JSON.stringify(payload)
   });
   return Array.isArray(res.data) ? res.data[0] : res.data;
+}
+
+async function sbDelete(table, matchParams) {
+  var qs = buildQuery(matchParams);
+  await sbFetch('/rest/v1/' + table + qs, {
+    method: 'DELETE',
+    headers: { 'Prefer': 'return=representation' }
+  });
+  return true;
 }
 
 async function uploadBase64ToStorage(base64Data, defaultMime, objectPath, bucketName) {
@@ -466,6 +484,9 @@ async function countPendingApprovals(user) {
   if (user.peran === 'Atasan') {
     cutiParams.id_atasan = 'eq.' + user.idKaryawan;
     lemburParams.id_atasan = 'eq.' + user.idKaryawan;
+  } else if (user.peran === 'Admin') {
+    cutiParams.or = '(id_atasan.eq.' + user.idKaryawan + ',id_atasan.eq.)';
+    lemburParams.or = '(id_atasan.eq.' + user.idKaryawan + ',id_atasan.eq.)';
   }
   var results = await Promise.all([
     sbSelect('pengajuan_cuti', cutiParams),
@@ -494,6 +515,11 @@ async function buildTeamStatusList(currentUser) {
   var leaveTodayMap = {};
   for (var j = 0; j < cutiRows.length; j++) {
     leaveTodayMap[cutiRows[j].id_karyawan] = cutiRows[j].jenis;
+  }
+
+  var nameMap = {};
+  for (var n = 0; n < empRows.length; n++) {
+    nameMap[empRows[n].id_karyawan] = empRows[n].nama_lengkap;
   }
 
   var list = [];
@@ -533,6 +559,7 @@ async function buildTeamStatusList(currentUser) {
       jabatan: er.jabatan || '',
       departemen: er.departemen || '',
       idAtasan: er.id_atasan || '',
+      namaAtasan: nameMap[er.id_atasan] || '-',
       fotoUrl: er.foto_profil_url || (absObj ? absObj.fotoMasukUrl : ''),
       statusHarian: statusHarian,
       statusBadge: statusBadge,
@@ -921,7 +948,7 @@ async function getEmployees(token, params) {
   var supervisorOptions = [];
   for (var n = 0; n < allRows.length; n++) {
     nameMap[allRows[n].id_karyawan] = allRows[n].nama_lengkap;
-    if (allRows[n].peran === 'Admin' || allRows[n].peran === 'Atasan') {
+    if (allRows[n].status_akun === 'Aktif') {
       supervisorOptions.push({
         idKaryawan: allRows[n].id_karyawan,
         namaLengkap: allRows[n].nama_lengkap,
@@ -929,6 +956,10 @@ async function getEmployees(token, params) {
       });
     }
   }
+  supervisorOptions.sort(function(a, b) {
+    var rank = function(p) { return p === 'Atasan' ? 0 : (p === 'Admin' ? 1 : 2); };
+    return rank(a.peran) - rank(b.peran);
+  });
 
   var searchLow = search.toLowerCase();
   var matched = [];
@@ -1038,6 +1069,22 @@ async function saveEmployee(token, payload) {
   return { ok: true, idKaryawan: idKaryawan, message: 'Data karyawan berhasil disimpan.' };
 }
 
+async function updateMyProfilePhoto(token, payload) {
+  var user = await getSessionUser(token);
+  var fotoBase64 = String((payload && payload.fotoBase64) || '');
+  if (!fotoBase64) throw new Error('Foto profil belum dipilih.');
+
+  var office = await getOfficeConfig();
+  var up = await uploadBase64ToStorage(
+    fotoBase64,
+    'image/jpeg',
+    'avatars/PROFILE_' + user.username + '_' + Date.now() + '.jpg',
+    office.storageBucket
+  );
+  await sbUpdate('data_karyawan', { id_karyawan: 'eq.' + user.idKaryawan }, { foto_profil_url: up.publicUrl });
+  return { ok: true, fotoProfilUrl: up.publicUrl, message: 'Foto profil berhasil diperbarui.' };
+}
+
 async function getShifts(token) {
   await getSessionUser(token);
   var info = await getShiftMap();
@@ -1081,6 +1128,28 @@ async function saveShift(token, payload) {
 
   var info = await getShiftMap();
   return { ok: true, shifts: info.list };
+}
+
+async function deleteShift(token, payload) {
+  var admin = await getSessionUser(token);
+  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat menghapus shift.');
+
+  var idShift = typeof payload === 'string' ? payload.trim() : String((payload && payload.idShift) || '').trim();
+  if (!idShift) throw new Error('ID Shift wajib diisi.');
+
+  var allShifts = await getShiftMap();
+  if (allShifts.list.length <= 1) {
+    throw new Error('Minimal harus tersisa 1 jadwal shift di sistem.');
+  }
+
+  var usedBy = await sbSelect('data_karyawan', { id_shift: 'eq.' + idShift, select: 'id_karyawan,nama_lengkap' });
+  if (usedBy.rows.length > 0) {
+    throw new Error('Shift ini masih dipakai oleh ' + usedBy.rows.length + ' karyawan (misal: ' + usedBy.rows[0].nama_lengkap + '). Pindahkan shift karyawan terlebih dahulu.');
+  }
+
+  await sbDelete('master_shift', { id_shift: 'eq.' + idShift });
+  var updated = await getShiftMap();
+  return { ok: true, shifts: updated.list, message: 'Shift berhasil dihapus.' };
 }
 
 async function saveOfficeSettings(token, payload) {
@@ -1138,7 +1207,7 @@ async function getLeaves(token, params) {
   } else if (scope === 'approval') {
     if (user.peran === 'Karyawan') return { items: [], total: 0 };
     if (user.peran === 'Atasan') {
-      query.or = '(id_atasan.eq.' + user.idKaryawan + ',id_karyawan.eq.' + user.idKaryawan + ')';
+      query.id_atasan = 'eq.' + user.idKaryawan;
     }
   }
 
@@ -1148,12 +1217,31 @@ async function getLeaves(token, params) {
     query.and = '(or(nama_karyawan.ilike.*' + sClean + '*,jenis.ilike.*' + sClean + '*,keterangan.ilike.*' + sClean + '*))';
   }
 
-  var res = await sbSelect('pengajuan_cuti', query, true);
-  return { items: res.rows.map(mapLeave), total: res.total };
+  var results = await Promise.all([
+    sbSelect('pengajuan_cuti', query, true),
+    sbSelect('data_karyawan', { select: 'id_karyawan,nama_lengkap' })
+  ]);
+  var res = results[0];
+  var nameMap = {};
+  for (var n = 0; n < results[1].rows.length; n++) {
+    nameMap[results[1].rows[n].id_karyawan] = results[1].rows[n].nama_lengkap;
+  }
+
+  var items = res.rows.map(function(r) {
+    var obj = mapLeave(r);
+    obj.namaAtasan = obj.idAtasan ? (nameMap[obj.idAtasan] || '-') : 'Belum ditentukan (Admin)';
+    obj.canApprove = (user.peran === 'Atasan' && obj.idAtasan === user.idKaryawan) ||
+      (user.peran === 'Admin' && (obj.idAtasan === user.idKaryawan || !obj.idAtasan));
+    return obj;
+  });
+  return { items: items, total: res.total };
 }
 
 async function submitLeave(token, payload) {
   var user = await getSessionUser(token);
+  if (user.peran === 'Admin') {
+    throw new Error('Admin HR tidak perlu mengajukan cuti/izin/sakit pribadi.');
+  }
   var jenis = String(payload.jenis || 'Cuti').trim();
   var tglMulai = String(payload.tanggalMulai || '').trim();
   var tglSelesai = String(payload.tanggalSelesai || '').trim();
@@ -1209,12 +1297,20 @@ async function processLeaveApproval(token, payload) {
   var catatan = String(payload.catatanAtasan || '').trim();
   if (statusBaru !== 'Disetujui' && statusBaru !== 'Ditolak') throw new Error('Status persetujuan tidak valid.');
 
-  var updated = await sbUpdate('pengajuan_cuti', { id_pengajuan: 'eq.' + idPengajuan }, {
+  var existing = await sbSelect('pengajuan_cuti', { id_pengajuan: 'eq.' + idPengajuan, select: '*' });
+  if (existing.rows.length === 0) throw new Error('Data pengajuan cuti tidak ditemukan.');
+  var target = existing.rows[0];
+
+  var allowed = (target.id_atasan === approver.idKaryawan) || (approver.peran === 'Admin' && !target.id_atasan);
+  if (!allowed) {
+    throw new Error('Pengajuan ini wajib disetujui oleh atasan langsungnya terlebih dahulu.');
+  }
+
+  await sbUpdate('pengajuan_cuti', { id_pengajuan: 'eq.' + idPengajuan }, {
     status_approval: statusBaru,
     catatan_atasan: catatan || '-',
     diproses_oleh: approver.namaLengkap
   });
-  if (updated.length === 0) throw new Error('Data pengajuan cuti tidak ditemukan.');
 
   return { ok: true, pendingApprovalsCount: await countPendingApprovals(approver) };
 }
@@ -1239,17 +1335,37 @@ async function getOvertimes(token, params) {
   } else if (scope === 'approval') {
     if (user.peran === 'Karyawan') return { items: [], total: 0 };
     if (user.peran === 'Atasan') {
-      query.or = '(id_atasan.eq.' + user.idKaryawan + ',id_karyawan.eq.' + user.idKaryawan + ')';
+      query.id_atasan = 'eq.' + user.idKaryawan;
     }
   }
   if (statusFilter !== 'ALL') query.status_approval = 'eq.' + statusFilter;
 
-  var res = await sbSelect('pengajuan_lembur', query, true);
-  return { items: res.rows.map(mapOvertime), total: res.total };
+  var results = await Promise.all([
+    sbSelect('pengajuan_lembur', query, true),
+    sbSelect('data_karyawan', { select: 'id_karyawan,nama_lengkap' })
+  ]);
+  var res = results[0];
+  var nameMap = {};
+  for (var n = 0; n < results[1].rows.length; n++) {
+    nameMap[results[1].rows[n].id_karyawan] = results[1].rows[n].nama_lengkap;
+  }
+
+  var items = res.rows.map(function(r) {
+    var obj = mapOvertime(r);
+    obj.idAtasan = r.id_atasan || '';
+    obj.namaAtasan = obj.idAtasan ? (nameMap[obj.idAtasan] || '-') : 'Belum ditentukan (Admin)';
+    obj.canApprove = (user.peran === 'Atasan' && obj.idAtasan === user.idKaryawan) ||
+      (user.peran === 'Admin' && (obj.idAtasan === user.idKaryawan || !obj.idAtasan));
+    return obj;
+  });
+  return { items: items, total: res.total };
 }
 
 async function submitOvertime(token, payload) {
   var user = await getSessionUser(token);
+  if (user.peran === 'Admin') {
+    throw new Error('Admin HR tidak perlu mengajukan lembur pribadi.');
+  }
   var tanggal = String(payload.tanggalLembur || '').trim();
   var jamMulai = String(payload.jamMulai || '').trim();
   var jamSelesai = String(payload.jamSelesai || '').trim();
@@ -1291,11 +1407,19 @@ async function processOvertimeApproval(token, payload) {
   var statusBaru = String(payload.statusApproval || '').trim();
   var catatan = String(payload.catatanAtasan || '').trim();
 
-  var updated = await sbUpdate('pengajuan_lembur', { id_lembur: 'eq.' + idLembur }, {
+  var existing = await sbSelect('pengajuan_lembur', { id_lembur: 'eq.' + idLembur, select: '*' });
+  if (existing.rows.length === 0) throw new Error('Pengajuan lembur tidak ditemukan.');
+  var target = existing.rows[0];
+
+  var allowed = (target.id_atasan === approver.idKaryawan) || (approver.peran === 'Admin' && !target.id_atasan);
+  if (!allowed) {
+    throw new Error('Pengajuan lembur ini wajib disetujui oleh atasan langsungnya terlebih dahulu.');
+  }
+
+  await sbUpdate('pengajuan_lembur', { id_lembur: 'eq.' + idLembur }, {
     status_approval: statusBaru,
     catatan_atasan: catatan || '-'
   });
-  if (updated.length === 0) throw new Error('Pengajuan lembur tidak ditemukan.');
 
   return { ok: true, pendingApprovalsCount: await countPendingApprovals(approver) };
 }
@@ -1514,8 +1638,10 @@ var API_ROUTES = {
   getAttendanceReportPdfData: getAttendanceReportPdfData,
   getEmployees: getEmployees,
   saveEmployee: saveEmployee,
+  updateMyProfilePhoto: updateMyProfilePhoto,
   getShifts: getShifts,
   saveShift: saveShift,
+  deleteShift: deleteShift,
   saveOfficeSettings: saveOfficeSettings,
   getLeaves: getLeaves,
   submitLeave: submitLeave,
