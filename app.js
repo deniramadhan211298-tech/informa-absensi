@@ -463,9 +463,11 @@
   function getUserAccessLevel(u) {
     var target = u || APP.user;
     if (!target) return 'Karyawan';
-    if (target.aksesLevel === 'Admin' || target.aksesLevel === 'Atasan' || target.aksesLevel === 'Karyawan') {
-      return target.aksesLevel;
-    }
+    var cleanLow = String(target.peran || '').trim().toLowerCase();
+    if (cleanLow === 'admin' || cleanLow === 'admin hr') return 'Admin';
+    if (target.aksesLevel === 'Admin' || target.aksesLevel === 'Atasan') return target.aksesLevel;
+    if (cleanLow === 'atasan' || cleanLow === 'atasan / supervisor') return 'Atasan';
+    if (target.aksesLevel === 'Karyawan') return 'Karyawan';
     return inferAccessLevelFromRoleText(target.peran);
   }
 
@@ -848,11 +850,11 @@
     if (viewName === 'team') loadTeamView(false);
     else if (viewName === 'logs') loadAttendanceLogs(false);
     else if (viewName === 'leaves') {
-      if (isCurrentAdmin()) switchLeaveScope('approval');
-      else switchLeaveScope(APP.leaveScope || 'mine');
+      var defLScope = (isCurrentAdmin() || (isCurrentManager() && APP.pendingApprovals && APP.pendingApprovals.cuti > 0 && !APP.leaveScopeManual)) ? 'approval' : (APP.leaveScope || 'mine');
+      switchLeaveScope(defLScope);
     } else if (viewName === 'overtimes') {
-      if (isCurrentAdmin()) switchOvertimeScope('approval');
-      else switchOvertimeScope(APP.overtimeScope || 'mine');
+      var defOScope = (isCurrentAdmin() || (isCurrentManager() && APP.pendingApprovals && APP.pendingApprovals.lembur > 0 && !APP.overtimeScopeManual)) ? 'approval' : (APP.overtimeScope || 'mine');
+      switchOvertimeScope(defOScope);
     } else if (viewName === 'payroll') loadPayroll(false);
     else if (viewName === 'office') loadOfficeAdminView(false);
   }
@@ -1495,7 +1497,8 @@
   // =========================================================================
   // VIEW 4: CUTI / IZIN / SAKIT + LAMPIRAN + APPROVAL ATASAN
   // =========================================================================
-  function switchLeaveScope(scope) {
+  function switchLeaveScope(scope, isManual) {
+    if (isManual) APP.leaveScopeManual = true;
     if (isCurrentAdmin()) scope = 'approval';
     APP.leaveScope = scope;
     var btns = document.querySelectorAll('#leaveScopeTabs .tab-pill');
@@ -1627,7 +1630,8 @@
   // =========================================================================
   // VIEW 5: LEMBUR (OVERTIME)
   // =========================================================================
-  function switchOvertimeScope(scope) {
+  function switchOvertimeScope(scope, isManual) {
+    if (isManual) APP.overtimeScopeManual = true;
     if (isCurrentAdmin()) scope = 'approval';
     APP.overtimeScope = scope;
     var btns = document.querySelectorAll('#overtimeScopeTabs .tab-pill');
@@ -1932,13 +1936,11 @@
     if (!dedRows) dedRows = '<tr><td>Tidak ada potongan</td><td style="text-align:right;">Rp 0</td></tr>';
 
     var formattedNoSlip = buildFormattedSlipNumber(slip, APP.office);
-    var periodeRange = formatMonthRangeDdMmYyyy(slip.periodeBulan);
-    var tglSlip = slip.diperbaruiPada ? formatDdMmYyyy(slip.diperbaruiPada) : formatTodayDdMmYyyy();
 
     var html = renderKopSuratHtml(APP.office) +
       '<div class="doc-title-block">' +
         '<h4>SLIP GAJI KARYAWAN</h4>' +
-        '<p>No. Slip: ' + escHtml(formattedNoSlip) + ' • Periode: ' + escHtml(periodeRange) + ' • Tanggal: ' + escHtml(tglSlip) + '</p>' +
+        '<p>No. Slip: ' + escHtml(formattedNoSlip) + '</p>' +
       '</div>' +
       '<table class="pdf-table" style="margin-bottom:12px;">' +
         '<tr><th style="width:24%;">ID Karyawan</th><td style="width:26%;">' + escHtml(slip.idKaryawan) + '</td><th style="width:22%;">Nama</th><td><b>' + escHtml(slip.namaKaryawan) + '</b></td></tr>' +
