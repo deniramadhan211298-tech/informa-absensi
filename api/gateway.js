@@ -347,7 +347,17 @@ function parseRoleAndAccess(peranRaw, aksesLevelCol) {
   var match = raw.match(/^(.*)\s+\[(Admin|Atasan|Karyawan)\]$/i);
   var cleanLabel = match ? match[1].trim() : raw;
   var encodedLevel = match ? match[2] : '';
+  var colLow = String(aksesLevelCol || '').trim().toLowerCase();
+  var cleanLow = (cleanLabel || '').toLowerCase();
   var aksesLevel = normalizeAccessLevel(aksesLevelCol || encodedLevel, raw);
+
+  // Proteksi anti-downgrade jika kolom DB terisi DEFAULT 'Karyawan' saat migrasi SQL
+  if ((cleanLow === 'admin' || cleanLow === 'admin hr') && (!colLow || colLow === 'karyawan')) {
+    aksesLevel = 'Admin';
+  } else if ((cleanLow === 'atasan' || cleanLow === 'atasan / supervisor') && (!colLow || colLow === 'karyawan')) {
+    aksesLevel = 'Atasan';
+  }
+
   return {
     peran: cleanLabel || 'Karyawan',
     aksesLevel: aksesLevel
