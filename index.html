@@ -11,6 +11,15 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function(){
+      try {
+        if (localStorage.getItem('INFORMA_TOKEN') || sessionStorage.getItem('INFORMA_TOKEN')) {
+          document.documentElement.classList.add('has-saved-session');
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
 
@@ -28,7 +37,6 @@
           </svg>
         </div>
         <div>
-          <h1 class="login-title">Informa</h1>
           <p class="login-subtitle">Absensi Selfie, GPS &amp; Payroll</p>
         </div>
       </div>
@@ -447,7 +455,8 @@
         <div class="tab-pills-bar" id="leaveScopeTabs">
           <button type="button" class="tab-pill active non-admin-only" data-scope="mine" onclick="switchLeaveScope('mine')">Pengajuan Saya</button>
           <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchLeaveScope('approval')">
-            Persetujuan &amp; Monitoring
+            <span>Persetujuan &amp; Monitoring</span>
+            <span class="badge-pill hidden" id="leaveApprovalTabBadge" style="margin-left:6px;">0</span>
           </button>
         </div>
 
@@ -507,7 +516,10 @@
       <section id="viewOvertimes" class="view-section">
         <div class="tab-pills-bar" id="overtimeScopeTabs">
           <button type="button" class="tab-pill active non-admin-only" data-scope="mine" onclick="switchOvertimeScope('mine')">Lembur Saya</button>
-          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchOvertimeScope('approval')">Persetujuan &amp; Monitoring</button>
+          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchOvertimeScope('approval')">
+            <span>Persetujuan &amp; Monitoring</span>
+            <span class="badge-pill hidden" id="overtimeApprovalTabBadge" style="margin-left:6px;">0</span>
+          </button>
         </div>
 
         <div id="overtimesLayoutGrid" class="two-col-layout">
@@ -630,6 +642,11 @@
                 <input type="text" id="kopContact" required>
               </div>
               <div class="field-group">
+                <label for="kopSlipPrefix">Format Awalan Nomor Slip Gaji (Semua Karyawan)</label>
+                <input type="text" id="kopSlipPrefix" placeholder="Contoh: SLIP/HRD-INF/" oninput="updateSlipPrefixPreview()" required>
+                <small class="muted-text">Preview otomatis: <b id="kopSlipPrefixPreview">SLIP/HRD-INF/09122026/EMP-202612-001</b></small>
+              </div>
+              <div class="field-group">
                 <label for="kopLogoFile">Logo Aplikasi &amp; Kop Surat (PNG/JPG, menggantikan ikon ceklis)</label>
                 <div id="kopLogoPreviewWrap" class="kop-logo-preview-wrap hidden">
                   <img id="kopLogoPreviewImg" src="" alt="Logo Aktif">
@@ -725,8 +742,8 @@
         <div class="emp-photo-picker">
           <div id="empPhotoPreview" class="avatar-circle lg">IN</div>
           <div style="flex:1;">
-            <label for="empFotoFile" style="font-size:12.5px;font-weight:700;display:block;margin-bottom:4px;">Foto Profil Akun (Opsional)</label>
-            <input type="file" id="empFotoFile" accept="image/*" onchange="handleEmployeePhotoSelected(event)">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:2px;">Foto Profil Akun</div>
+            <small class="muted-text">Diatur mandiri oleh masing-masing pemilik akun melalui foto profilnya sendiri.</small>
           </div>
         </div>
         <div class="form-row-2">

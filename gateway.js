@@ -310,13 +310,23 @@ function verifySessionToken(token) {
 async function getSessionUser(token) {
   var sess = verifySessionToken(token);
   var res = await sbSelect('data_karyawan', {
-    id_karyawan: 'eq.' + sess.idKaryawan,
-    select: '*'
+    select: '*',
+    order: 'id_karyawan.asc'
   });
-  if (res.rows.length === 0) throw new Error('Data pengguna tidak ditemukan.');
-  var r = res.rows[0];
+  var allRows = res.rows || [];
+  var r = null;
+  for (var i = 0; i < allRows.length; i++) {
+    if (allRows[i].id_karyawan === sess.idKaryawan) {
+      r = allRows[i];
+      break;
+    }
+  }
+  if (!r) throw new Error('Data pengguna tidak ditemukan.');
   if (r.status_akun !== 'Aktif') throw new Error('Akun Anda dinonaktifkan oleh Admin.');
-  return mapEmployeeUser(r);
+  var user = mapEmployeeUser(r);
+  var empLookup = buildEmployeeLookup(allRows);
+  user.hasSubordinates = computeHasSubordinates(user, allRows, empLookup);
+  return user;
 }
 
 function normalizeAccessLevel(rawLevel, fallbackPeran) {
@@ -386,7 +396,8 @@ function getEffectiveSupervisorRef(requesterEmpRow, storedAtasanRef) {
 }
 
 function isSupervisorMatch(approver, requesterEmpRow, storedAtasanRef, empLookup) {
-  if (!approver || approver.aksesLevel === 'Karyawan') return false;
+  if (!approver) return false;
+  if (requesterEmpRow && requesterEmpRow.id_karyawan === approver.idKaryawan) return false;
   var effectiveRef = getEffectiveSupervisorRef(requesterEmpRow, storedAtasanRef);
   if (!effectiveRef) {
     return approver.aksesLevel === 'Admin';
@@ -399,6 +410,22 @@ function isSupervisorMatch(approver, requesterEmpRow, storedAtasanRef, empLookup
   if (approver.username && approver.username.toLowerCase() === lowRef) return true;
   if (approver.namaLengkap && approver.namaLengkap.toLowerCase() === lowRef) return true;
   return false;
+}
+
+function computeHasSubordinates(user, allEmpRows, empLookup) {
+  if (!user) return false;
+  for (var i = 0; i < (allEmpRows || []).length; i++) {
+    var row = allEmpRows[i];
+    if (row.id_karyawan === user.idKaryawan) continue;
+    var ref = String(row.id_atasan || '').trim();
+    if (!ref) continue;
+    if (isSupervisorMatch(user, row, ref, empLookup)) return true;
+  }
+  return false;
+}
+
+function canActAsSupervisor(user) {
+  return !!(user && (user.aksesLevel === 'Admin' || user.aksesLevel === 'Atasan' || user.hasSubordinates));
 }
 
 // ============================================================================
@@ -434,7 +461,7 @@ function mapShift(r) {
   };
 }
 
-function mapOffice(r) {
+function mapOffice(r, fallbackSlipPrefix) {
   if (!r) {
     return {
       namaPerusahaan: 'PT INFORMA SEJAHTERA INDONESIA',
@@ -444,7 +471,8 @@ function mapOffice(r) {
       latitude: -6.2246,
       longitude: 106.8096,
       radiusMeter: 150,
-      storageBucket: 'informa-media'
+      storageBucket: 'informa-media',
+      formatNoSlip: fallbackSlipPrefix || 'SLIP/HRD-INF/'
     };
   }
   return {
@@ -455,7 +483,8 @@ function mapOffice(r) {
     latitude: parseFloat(r.latitude) || -6.2246,
     longitude: parseFloat(r.longitude) || 106.8096,
     radiusMeter: parseNumeric(r.radius_meter) || 150,
-    storageBucket: r.storage_bucket || 'informa-media'
+    storageBucket: r.storage_bucket || 'informa-media',
+    formatNoSlip: (r.format_no_slip || fallbackSlipPrefix || 'SLIP/HRD-INF/').trim()
   };
 }
 
@@ -545,8 +574,13 @@ async function generateNextId(table, idCol, prefix) {
 }
 
 async function getOfficeConfig() {
-  var res = await sbSelect('pengaturan_kantor', { kunci: 'eq.KANTOR_UTAMA', select: '*' });
-  return mapOffice(res.rows[0]);
+  var results = await Promise.all([
+    sbSelect('pengaturan_kantor', { kunci: 'eq.KANTOR_UTAMA', select: '*' }),
+    sbSelect('pengumuman', { id_info: 'eq.INF-CFG-SLIP', select: 'isi_singkat' })
+  ]);
+  var row = results[0].rows[0];
+  var fallbackPrefix = (results[1].rows[0] && results[1].rows[0].isi_singkat) || 'SLIP/HRD-INF/';
+  return mapOffice(row, fallbackPrefix);
 }
 
 async function getShiftMap() {
@@ -563,7 +597,7 @@ async function getShiftMap() {
 
 async function countPendingApprovals(user) {
   var empty = { cuti: 0, lembur: 0, total: 0, items: [] };
-  if (!user || user.aksesLevel === 'Karyawan') return empty;
+  if (!canActAsSupervisor(user)) return empty;
 
   var results = await Promise.all([
     sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' }),
@@ -803,6 +837,8 @@ async function loginUser(payload) {
   }
 
   var user = mapEmployeeUser(matched);
+  var allRes = await sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' });
+  user.hasSubordinates = computeHasSubordinates(user, allRes.rows, buildEmployeeLookup(allRes.rows));
   var token = signSessionToken({
     idKaryawan: user.idKaryawan,
     username: user.username,
@@ -1173,11 +1209,8 @@ async function saveEmployee(token, payload) {
 
   var dbPeran = (!hasAksesCol && cleanPeran !== aksesLevel) ? (cleanPeran + ' [' + aksesLevel + ']') : cleanPeran;
 
+  // Poin 6: Foto profil diatur masing-masing akun melalui updateMyProfilePhoto (bukan oleh Admin)
   var fotoUrl = '';
-  if (payload.fotoBase64) {
-    var up = await uploadBase64ToStorage(payload.fotoBase64, 'image/jpeg', 'avatars/AVATAR_' + username + '_' + Date.now() + '.jpg', office.storageBucket);
-    fotoUrl = up.publicUrl;
-  }
 
   if (!idKaryawan) {
     var newId = await generateNextId('data_karyawan', 'id_karyawan', 'EMP');
@@ -1213,7 +1246,6 @@ async function saveEmployee(token, payload) {
     };
     if (hasAksesCol) updateBody.akses_level = aksesLevel;
     if (password) updateBody.password_hash = hashPasswordSha256(password);
-    if (fotoUrl) updateBody.foto_profil_url = fotoUrl;
     await sbUpdate('data_karyawan', { id_karyawan: 'eq.' + idKaryawan }, updateBody);
   }
 
@@ -1322,7 +1354,11 @@ async function saveOfficeSettings(token, payload) {
     throw new Error('Koordinat dan Radius minimal 10 meter wajib valid.');
   }
 
-  await sbUpsert('pengaturan_kantor', 'kunci', {
+  var formatNoSlip = String(payload.formatNoSlip || current.formatNoSlip || 'SLIP/HRD-INF/').trim() || 'SLIP/HRD-INF/';
+  var kantorRes = await sbSelect('pengaturan_kantor', { limit: 1, select: '*' });
+  var hasFormatCol = kantorRes.rows.length > 0 && Object.prototype.hasOwnProperty.call(kantorRes.rows[0], 'format_no_slip');
+
+  var officeBody = {
     kunci: 'KANTOR_UTAMA',
     nama_perusahaan: String(payload.namaPerusahaan || current.namaPerusahaan).trim(),
     alamat_kop: String(payload.alamatKop || current.alamatKop).trim(),
@@ -1332,7 +1368,19 @@ async function saveOfficeSettings(token, payload) {
     longitude: parseFloat(lng.toFixed(6)),
     radius_meter: rad,
     storage_bucket: current.storageBucket || 'informa-media'
-  });
+  };
+  if (hasFormatCol) {
+    officeBody.format_no_slip = formatNoSlip;
+  } else {
+    await sbUpsert('pengumuman', 'id_info', {
+      id_info: 'INF-CFG-SLIP',
+      judul: 'Format Nomor Slip Gaji',
+      isi_singkat: formatNoSlip,
+      label_tombol: 'System',
+      status_aktif: 'Config'
+    });
+  }
+  await sbUpsert('pengaturan_kantor', 'kunci', officeBody);
 
   return { ok: true, office: await getOfficeConfig() };
 }
@@ -1349,14 +1397,14 @@ async function getLeaves(token, params) {
   var query = {
     select: '*',
     order: 'tanggal_pengajuan.desc',
-    limit: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 200 : limit,
-    offset: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 0 : offset
+    limit: (scope === 'approval' && user.aksesLevel !== 'Admin') ? 200 : limit,
+    offset: (scope === 'approval' && user.aksesLevel !== 'Admin') ? 0 : offset
   };
 
   if (scope === 'mine') {
     query.id_karyawan = 'eq.' + user.idKaryawan;
   } else if (scope === 'approval') {
-    if (user.aksesLevel === 'Karyawan') return { items: [], total: 0 };
+    if (!canActAsSupervisor(user)) return { items: [], total: 0 };
   }
 
   if (statusFilter !== 'ALL') query.status_approval = 'eq.' + statusFilter;
@@ -1382,7 +1430,7 @@ async function getLeaves(token, params) {
     return obj;
   });
 
-  if (scope === 'approval' && user.aksesLevel === 'Atasan') {
+  if (scope === 'approval' && user.aksesLevel !== 'Admin') {
     var directOnly = mapped.filter(function(item) { return item.canApprove; });
     return { items: directOnly.slice(offset, offset + limit), total: directOnly.length };
   }
@@ -1442,7 +1490,7 @@ async function submitLeave(token, payload) {
 
 async function processLeaveApproval(token, payload) {
   var approver = await getSessionUser(token);
-  if (approver.aksesLevel === 'Karyawan') throw new Error('Hanya Atasan atau Admin yang dapat menyetujui pengajuan.');
+  if (!canActAsSupervisor(approver)) throw new Error('Hanya Atasan atau Admin yang dapat menyetujui pengajuan.');
 
   var idPengajuan = String(payload.idPengajuan || '').trim();
   var statusBaru = String(payload.statusApproval || '').trim();
@@ -1484,14 +1532,14 @@ async function getOvertimes(token, params) {
   var query = {
     select: '*',
     order: 'tanggal_pengajuan.desc',
-    limit: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 200 : limit,
-    offset: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 0 : offset
+    limit: (scope === 'approval' && user.aksesLevel !== 'Admin') ? 200 : limit,
+    offset: (scope === 'approval' && user.aksesLevel !== 'Admin') ? 0 : offset
   };
 
   if (scope === 'mine') {
     query.id_karyawan = 'eq.' + user.idKaryawan;
   } else if (scope === 'approval') {
-    if (user.aksesLevel === 'Karyawan') return { items: [], total: 0 };
+    if (!canActAsSupervisor(user)) return { items: [], total: 0 };
   }
   if (statusFilter !== 'ALL') query.status_approval = 'eq.' + statusFilter;
 
@@ -1512,7 +1560,7 @@ async function getOvertimes(token, params) {
     return obj;
   });
 
-  if (scope === 'approval' && user.aksesLevel === 'Atasan') {
+  if (scope === 'approval' && user.aksesLevel !== 'Admin') {
     var directOnly = mapped.filter(function(item) { return item.canApprove; });
     return { items: directOnly.slice(offset, offset + limit), total: directOnly.length };
   }
@@ -1559,7 +1607,7 @@ async function submitOvertime(token, payload) {
 
 async function processOvertimeApproval(token, payload) {
   var approver = await getSessionUser(token);
-  if (approver.aksesLevel === 'Karyawan') throw new Error('Akses ditolak.');
+  if (!canActAsSupervisor(approver)) throw new Error('Akses ditolak.');
 
   var idLembur = String(payload.idLembur || '').trim();
   var statusBaru = String(payload.statusApproval || '').trim();

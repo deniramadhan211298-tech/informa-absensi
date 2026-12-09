@@ -199,6 +199,89 @@
     return 'Selamat malam,';
   }
 
+  function formatDdMmYyyy(dateStr) {
+    var s = String(dateStr || '').trim();
+    if (!s || s === 'Semua') return s || 'Semua';
+    var mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (mIso) return mIso[3] + '/' + mIso[2] + '/' + mIso[1];
+    var mSlash = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (mSlash) return mSlash[0];
+    return s;
+  }
+
+  function formatMonthRangeDdMmYyyy(ymStr) {
+    var s = String(ymStr || '').trim();
+    var m = s.match(/^(\d{4})-(\d{2})/);
+    if (!m) return formatDdMmYyyy(s);
+    var y = parseInt(m[1], 10);
+    var mon = parseInt(m[2], 10);
+    var lastDay = new Date(y, mon, 0).getDate();
+    var mm = ('0' + mon).slice(-2);
+    var ddEnd = ('0' + lastDay).slice(-2);
+    return '01/' + mm + '/' + y + ' s/d ' + ddEnd + '/' + mm + '/' + y;
+  }
+
+  function formatTodayDdMmYyyy() {
+    var d = new Date();
+    return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear();
+  }
+
+  function buildFormattedSlipNumber(slip, office) {
+    var rawPrefix = (office && office.formatNoSlip) ? String(office.formatNoSlip).trim() : 'SLIP/HRD-INF/';
+    if (rawPrefix && rawPrefix.slice(-1) !== '/' && rawPrefix.slice(-1) !== '-') {
+      rawPrefix += '/';
+    }
+    var ddmmyyyy = (slip && slip.diperbaruiPada) ? formatDdMmYyyy(slip.diperbaruiPada) : formatTodayDdMmYyyy();
+    var hyphenDate = ddmmyyyy.replace(/\//g, '-');
+    var core = rawPrefix + hyphenDate + '/' + (slip ? slip.idKaryawan : 'EMP');
+    return (slip && slip.sudahTerbit) ? core : ('DRAFT-' + core);
+  }
+
+  function saveSessionToken(token) {
+    try { sessionStorage.setItem('INFORMA_TOKEN', token); } catch (e) {}
+    try { localStorage.setItem('INFORMA_TOKEN', token); } catch (e) {}
+    try { document.documentElement.classList.add('has-saved-session'); } catch (e) {}
+  }
+
+  function getSavedSessionToken() {
+    try {
+      return sessionStorage.getItem('INFORMA_TOKEN') || localStorage.getItem('INFORMA_TOKEN') || '';
+    } catch (e) { return ''; }
+  }
+
+  function saveBootstrapSnapshot(data) {
+    try {
+      if (data && data.user) localStorage.setItem('INFORMA_BOOT_SNAP', JSON.stringify(data));
+    } catch (e) {}
+  }
+
+  function getBootstrapSnapshot() {
+    try {
+      var raw = localStorage.getItem('INFORMA_BOOT_SNAP') || '';
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function saveLastViewName(viewName) {
+    try { sessionStorage.setItem('INFORMA_LAST_VIEW', viewName); } catch (e) {}
+    try { localStorage.setItem('INFORMA_LAST_VIEW', viewName); } catch (e) {}
+  }
+
+  function getLastViewName() {
+    try {
+      return sessionStorage.getItem('INFORMA_LAST_VIEW') || localStorage.getItem('INFORMA_LAST_VIEW') || 'home';
+    } catch (e) { return 'home'; }
+  }
+
+  function clearSavedSession() {
+    try { sessionStorage.removeItem('INFORMA_TOKEN'); } catch (e) {}
+    try { localStorage.removeItem('INFORMA_TOKEN'); } catch (e) {}
+    try { localStorage.removeItem('INFORMA_BOOT_SNAP'); } catch (e) {}
+    try { sessionStorage.removeItem('INFORMA_LAST_VIEW'); } catch (e) {}
+    try { localStorage.removeItem('INFORMA_LAST_VIEW'); } catch (e) {}
+    try { document.documentElement.classList.remove('has-saved-session'); } catch (e) {}
+  }
+
   function invalidateAllCaches() {
     APP.cache = { team: null, logs: null, leaves: {}, overtimes: {}, payroll: {}, office: null };
   }
@@ -228,21 +311,31 @@
       })
       .catch(function() {});
 
-    var savedToken = '';
-    try {
-      savedToken = sessionStorage.getItem('INFORMA_TOKEN') || '';
-    } catch (e) {}
-
+    var savedToken = getSavedSessionToken();
     if (savedToken) {
       APP.token = savedToken;
+      var snap = getBootstrapSnapshot();
+      var initialView = getLastViewName();
+      if (snap && snap.user) {
+        applyBootstrapData(snap);
+        showAppShell(initialView);
+      }
       callServer('getBootstrapData', savedToken)
         .then(function(data) {
+          saveBootstrapSnapshot(data);
           applyBootstrapData(data);
-          showAppShell();
+          if (!snap || !snap.user) {
+            showAppShell(initialView);
+          } else if (APP.currentView && APP.currentView !== 'home') {
+            navigateTo(APP.currentView);
+          }
         })
         .catch(function() {
-          try { sessionStorage.removeItem('INFORMA_TOKEN'); } catch (e) {}
+          clearSavedSession();
           APP.token = '';
+          APP.user = null;
+          document.getElementById('appShell').classList.add('hidden');
+          document.getElementById('loginScreen').classList.remove('hidden');
         });
     }
   });
@@ -264,10 +357,12 @@
     callServer('loginUser', { username: username, password: password })
       .then(function(data) {
         APP.token = data.token;
-        try { sessionStorage.setItem('INFORMA_TOKEN', data.token); } catch (e) {}
+        saveSessionToken(data.token);
+        saveBootstrapSnapshot(data);
+        saveLastViewName('home');
         invalidateAllCaches();
         applyBootstrapData(data);
-        showAppShell();
+        showAppShell('home');
         showToast('Selamat datang, ' + data.user.namaLengkap + '!', 'success');
       })
       .catch(function(err) {
@@ -284,7 +379,7 @@
     APP.user = null;
     if (APP.workTimer) clearInterval(APP.workTimer);
     if (APP.promoTimer) clearInterval(APP.promoTimer);
-    try { sessionStorage.removeItem('INFORMA_TOKEN'); } catch (e) {}
+    clearSavedSession();
     invalidateAllCaches();
 
     document.getElementById('appShell').classList.add('hidden');
@@ -296,10 +391,11 @@
     }
   }
 
-  function showAppShell() {
+  function showAppShell(initialView) {
+    document.documentElement.classList.add('has-saved-session');
     document.getElementById('loginScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
-    navigateTo('home');
+    navigateTo(initialView || 'home');
     detectPassiveGps();
   }
 
@@ -379,7 +475,7 @@
 
   function isCurrentManager() {
     var lvl = getUserAccessLevel(APP.user);
-    return lvl === 'Admin' || lvl === 'Atasan';
+    return lvl === 'Admin' || lvl === 'Atasan' || !!(APP.user && APP.user.hasSubordinates);
   }
 
   function setPendingApprovalsState(raw) {
@@ -452,6 +548,8 @@
     toggleBadgeCount('homeTopNotifBadge', isManager, pa.total);
     toggleBadgeCount('sidebarLeaveBadge', isManager, pa.cuti);
     toggleBadgeCount('sidebarOvertimeBadge', isManager, pa.lembur);
+    toggleBadgeCount('leaveApprovalTabBadge', isManager, pa.cuti);
+    toggleBadgeCount('overtimeApprovalTabBadge', isManager, pa.lembur);
     toggleBadgeCount('homePendingBadge', isManager, pa.total);
 
     // Tile ke-7: Approval untuk Atasan/Admin, Lokasi Kantor info untuk Karyawan
@@ -711,6 +809,7 @@
   // =========================================================================
   function navigateTo(viewName) {
     APP.currentView = viewName;
+    saveLastViewName(viewName);
 
     var sections = document.querySelectorAll('.view-section');
     for (var i = 0; i < sections.length; i++) {
@@ -1174,8 +1273,6 @@
     document.getElementById('empShift').innerHTML = shHtml;
 
     APP.pendingEmpPhotoBase64 = '';
-    var empFotoInp = document.getElementById('empFotoFile');
-    if (empFotoInp) empFotoInp.value = '';
 
     var found = null;
     if (empId && APP.employeesMeta.items) {
@@ -1224,19 +1321,6 @@
     document.getElementById('employeeModal').classList.remove('hidden');
   }
 
-  function handleEmployeePhotoSelected(event) {
-    var file = event.target.files && event.target.files[0];
-    if (!file) return;
-    openImageCropper('avatar', file, function(croppedDataUrl) {
-      APP.pendingEmpPhotoBase64 = croppedDataUrl;
-      var previewEl = document.getElementById('empPhotoPreview');
-      if (previewEl) previewEl.outerHTML = renderAvatarHtml(croppedDataUrl, 'Foto', 'lg').replace('class="', 'id="empPhotoPreview" class="');
-    }, function() {
-      var inp = document.getElementById('empFotoFile');
-      if (inp) inp.value = '';
-    });
-  }
-
   function submitEmployeeForm() {
     var payload = {
       idKaryawan: document.getElementById('empId').value,
@@ -1250,8 +1334,7 @@
       departemen: document.getElementById('empDepartemen').value.trim(),
       idAtasan: document.getElementById('empAtasan').value.trim(),
       idShift: document.getElementById('empShift').value,
-      gajiTetap: document.getElementById('empGaji').value,
-      fotoBase64: APP.pendingEmpPhotoBase64 || ''
+      gajiTetap: document.getElementById('empGaji').value
     };
 
     setBtnLoading('btnSaveEmployee', true, 'Menyimpan...');
@@ -1374,7 +1457,7 @@
           var r = res.items[i];
           rowsHtml += '<tr>' +
             '<td>' + (i + 1) + '</td>' +
-            '<td>' + escHtml(r.tanggal) + '</td>' +
+            '<td>' + escHtml(formatDdMmYyyy(r.tanggal)) + '</td>' +
             '<td>' + escHtml(r.namaKaryawan) + '<br><small>' + escHtml(r.namaShift) + '</small></td>' +
             '<td>' + escHtml(r.waktuMasuk ? r.waktuMasuk.slice(11, 16) : '-') + '<br><small>' + escHtml(r.statusLokasiMasuk) + '</small></td>' +
             '<td>' + escHtml(r.waktuPulang ? r.waktuPulang.slice(11, 16) : '-') + '<br><small>' + escHtml(r.statusLokasiPulang || '-') + '</small></td>' +
@@ -1389,7 +1472,7 @@
         var html = renderKopSuratHtml(res.office) +
           '<div class="doc-title-block">' +
             '<h4>LAPORAN REKAPITULASI KEHADIRAN KARYAWAN</h4>' +
-            '<p>Periode: ' + escHtml(res.startDate) + ' s/d ' + escHtml(res.endDate) + ' • Dicetak: ' + escHtml(res.generatedAt) + '</p>' +
+            '<p>Periode: ' + escHtml(formatDdMmYyyy(res.startDate)) + ' s/d ' + escHtml(formatDdMmYyyy(res.endDate)) + ' • Dicetak: ' + escHtml(res.generatedAt) + '</p>' +
           '</div>' +
           '<table class="pdf-table">' +
             '<thead><tr><th>No</th><th>Tanggal</th><th>Nama Karyawan</th><th>Masuk</th><th>Pulang</th><th>Durasi</th><th>Status</th></tr></thead>' +
@@ -1848,10 +1931,14 @@
     }
     if (!dedRows) dedRows = '<tr><td>Tidak ada potongan</td><td style="text-align:right;">Rp 0</td></tr>';
 
+    var formattedNoSlip = buildFormattedSlipNumber(slip, APP.office);
+    var periodeRange = formatMonthRangeDdMmYyyy(slip.periodeBulan);
+    var tglSlip = slip.diperbaruiPada ? formatDdMmYyyy(slip.diperbaruiPada) : formatTodayDdMmYyyy();
+
     var html = renderKopSuratHtml(APP.office) +
       '<div class="doc-title-block">' +
         '<h4>SLIP GAJI KARYAWAN</h4>' +
-        '<p>No. Slip: ' + escHtml(slip.idSlip) + ' • Periode: ' + escHtml(slip.periodeBulan) + '</p>' +
+        '<p>No. Slip: ' + escHtml(formattedNoSlip) + ' • Periode: ' + escHtml(periodeRange) + ' • Tanggal: ' + escHtml(tglSlip) + '</p>' +
       '</div>' +
       '<table class="pdf-table" style="margin-bottom:12px;">' +
         '<tr><th style="width:24%;">ID Karyawan</th><td style="width:26%;">' + escHtml(slip.idKaryawan) + '</td><th style="width:22%;">Nama</th><td><b>' + escHtml(slip.namaKaryawan) + '</b></td></tr>' +
@@ -1946,6 +2033,11 @@
     document.getElementById('kopCompany').value = o.namaPerusahaan || '';
     document.getElementById('kopAddress').value = o.alamatKop || '';
     document.getElementById('kopContact').value = o.kontakKop || '';
+    var slipPrefInp = document.getElementById('kopSlipPrefix');
+    if (slipPrefInp) {
+      slipPrefInp.value = o.formatNoSlip || 'SLIP/HRD-INF/';
+      updateSlipPrefixPreview();
+    }
 
     initOrUpdateOfficeMap(
       parseFloat(document.getElementById('officeLat').value),
@@ -2074,10 +2166,12 @@
       namaPerusahaan: document.getElementById('kopCompany').value.trim(),
       alamatKop: document.getElementById('kopAddress').value.trim(),
       kontakKop: document.getElementById('kopContact').value.trim(),
+      formatNoSlip: (document.getElementById('kopSlipPrefix') ? document.getElementById('kopSlipPrefix').value.trim() : '') || 'SLIP/HRD-INF/',
       resetLogo: true
     })
       .then(function(res) {
         APP.office = res.office;
+        saveBootstrapSnapshot({ user: APP.user, office: APP.office, shift: APP.shift, activeAttendance: APP.activeAttendance, todayAttendance: APP.todayAttendance, announcements: APP.announcements, teamList: APP.teamList, teamCounts: APP.teamCounts, pendingApprovals: APP.pendingApprovals });
         APP.pendingLogoBase64 = '';
         document.getElementById('kopLogoFile').value = '';
         applyBrandLogo('');
@@ -2100,10 +2194,12 @@
       namaPerusahaan: document.getElementById('kopCompany').value.trim(),
       alamatKop: document.getElementById('kopAddress').value.trim(),
       kontakKop: document.getElementById('kopContact').value.trim(),
+      formatNoSlip: (document.getElementById('kopSlipPrefix') ? document.getElementById('kopSlipPrefix').value.trim() : '') || 'SLIP/HRD-INF/',
       logoBase64: APP.pendingLogoBase64 || ''
     })
       .then(function(res) {
         APP.office = res.office;
+        saveBootstrapSnapshot({ user: APP.user, office: APP.office, shift: APP.shift, activeAttendance: APP.activeAttendance, todayAttendance: APP.todayAttendance, announcements: APP.announcements, teamList: APP.teamList, teamCounts: APP.teamCounts, pendingApprovals: APP.pendingApprovals });
         APP.pendingLogoBase64 = '';
         fileInp.value = '';
         applyBrandLogo(res.office.logoKopUrl);
@@ -2195,6 +2291,7 @@
     callServer('updateMyProfilePhoto', APP.token, { fotoBase64: APP.pendingMyProfileBase64 })
       .then(function(res) {
         APP.user.fotoProfilUrl = res.fotoProfilUrl;
+        saveBootstrapSnapshot({ user: APP.user, office: APP.office, shift: APP.shift, activeAttendance: APP.activeAttendance, todayAttendance: APP.todayAttendance, announcements: APP.announcements, teamList: APP.teamList, teamCounts: APP.teamCounts, pendingApprovals: APP.pendingApprovals });
         APP.pendingMyProfileBase64 = '';
         APP.cache.team = null;
         renderRoleVisibility();
@@ -2328,6 +2425,55 @@
     if (typeof CROP.onCancel === 'function') CROP.onCancel();
   }
 
+  function updateSlipPrefixPreview() {
+    var inp = document.getElementById('kopSlipPrefix');
+    var prev = document.getElementById('kopSlipPrefixPreview');
+    if (!inp || !prev) return;
+    var val = String(inp.value || 'SLIP/HRD-INF/').trim() || 'SLIP/HRD-INF/';
+    if (val.slice(-1) !== '/' && val.slice(-1) !== '-') val += '/';
+    prev.textContent = val + formatTodayDdMmYyyy().replace(/\//g, '-') + '/EMP-202612-001';
+  }
+
+  function trimLogoCanvas(canvas) {
+    try {
+      var w = canvas.width;
+      var h = canvas.height;
+      var ctx = canvas.getContext('2d');
+      var data = ctx.getImageData(0, 0, w, h).data;
+      var isEmptyPx = function(idx) {
+        var a = data[idx + 3];
+        if (a < 12) return true;
+        return data[idx] > 248 && data[idx + 1] > 248 && data[idx + 2] > 248;
+      };
+      var minX = w, minY = h, maxX = -1, maxY = -1;
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          if (!isEmptyPx((y * w + x) * 4)) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < minX || maxY < minY) return canvas;
+      var pad = 4;
+      minX = Math.max(0, minX - pad);
+      minY = Math.max(0, minY - pad);
+      maxX = Math.min(w - 1, maxX + pad);
+      maxY = Math.min(h - 1, maxY + pad);
+      var tw = maxX - minX + 1;
+      var th = maxY - minY + 1;
+      var trimmed = document.createElement('canvas');
+      trimmed.width = tw;
+      trimmed.height = th;
+      trimmed.getContext('2d').drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
+      return trimmed;
+    } catch (e) {
+      return canvas;
+    }
+  }
+
   function applyImageCrop() {
     if (!CROP.img) return;
     var stageW = 320;
@@ -2356,9 +2502,10 @@
     var outY = (stageImgY - guideTop) * ratio;
     ctx.drawImage(CROP.img, outX, outY, drawW * ratio, drawH * ratio);
 
+    var finalCanvas = (CROP.mode === 'logo') ? trimLogoCanvas(outCanvas) : outCanvas;
     var dataUrl = (CROP.mode === 'logo')
-      ? outCanvas.toDataURL('image/png')
-      : outCanvas.toDataURL('image/jpeg', 0.86);
+      ? finalCanvas.toDataURL('image/png')
+      : finalCanvas.toDataURL('image/jpeg', 0.86);
 
     closeModal('imageCropModal');
     if (typeof CROP.onDone === 'function') CROP.onDone(dataUrl);
