@@ -137,43 +137,53 @@ html.has-saved-session #loginScreen { display: none !important; }
     justify-content: center;
     width: fit-content;
     min-width: 0;
-    max-width: 190px;
+    max-width: 196px;
     height: auto;
     border-radius: 12px;
     background: #FFFFFF;
     border: 1px solid var(--border-light);
-    padding: 5px 8px;
+    padding: 5px 7px;
     margin: 0 auto;
-    box-shadow: 0 3px 10px rgba(17, 24, 39, 0.08);
+    box-shadow: 0 2px 8px rgba(17, 24, 39, 0.06);
     overflow: hidden;
   }
+  .brand-mark.has-logo.shape-wide { border-radius: 10px; padding: 5px 7px; }
+  .brand-mark.has-logo.shape-square { border-radius: 14px; padding: 5px; }
+  .brand-mark.has-logo.shape-tall { border-radius: 10px; padding: 5px 6px; }
   .brand-mark.sm.has-logo {
     display: inline-flex;
     width: fit-content;
     min-width: 0;
-    max-width: 82px;
+    max-width: 78px;
     height: auto;
-    border-radius: 10px;
-    padding: 4px 6px;
+    border-radius: 8px;
+    padding: 3px 5px;
     margin: 0;
     flex-shrink: 0;
   }
+  .brand-mark.sm.has-logo.shape-wide { border-radius: 8px; padding: 3px 5px; max-width: 78px; }
+  .brand-mark.sm.has-logo.shape-square { border-radius: 10px; padding: 3px; max-width: 44px; }
+  .brand-mark.sm.has-logo.shape-tall { border-radius: 8px; padding: 3px 4px; max-width: 44px; }
   .brand-mark img {
     height: auto;
-    max-height: 46px;
+    max-height: 44px;
     width: auto;
-    max-width: 174px;
+    max-width: 180px;
     object-fit: contain;
     object-position: center;
     display: block;
     border-radius: 4px;
   }
+  .brand-mark.has-logo.shape-square img { max-height: 54px; max-width: 54px; }
+  .brand-mark.has-logo.shape-tall img { max-height: 58px; max-width: 52px; }
   .brand-mark.sm.has-logo img {
     height: auto;
     max-height: 22px;
     width: auto;
-    max-width: 70px;
+    max-width: 68px;
   }
+  .brand-mark.sm.has-logo.shape-square img { max-height: 32px; max-width: 32px; }
+  .brand-mark.sm.has-logo.shape-tall img { max-height: 34px; max-width: 30px; }
   .brand-mark svg {
     display: block;
     margin: auto;
@@ -352,7 +362,7 @@ html.has-saved-session #loginScreen { display: none !important; }
     .desktop-sidebar {
       display: flex;
       flex-direction: column;
-      width: 252px;
+      width: 256px;
       background: #FFFFFF;
       border-right: 1px solid var(--border-light);
       padding: 18px 14px;
@@ -360,28 +370,30 @@ html.has-saved-session #loginScreen { display: none !important; }
       top: 0;
       height: 100vh;
       flex-shrink: 0;
+      overflow-x: hidden;
     }
     .sidebar-brand {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 4px 2px 16px;
+      padding: 4px 4px 16px 0;
       border-bottom: 1px solid var(--border-light);
       margin-bottom: 14px;
-      max-width: 100%;
+      width: 100%;
     }
     .sidebar-brand > div:not(.brand-mark) {
-      flex: 1;
+      flex: 1 1 0;
       min-width: 0;
+      overflow: hidden;
     }
     .sidebar-brand .notif-bell-btn {
-      margin-left: 0;
+      margin-left: auto;
       width: 32px;
       height: 32px;
       flex-shrink: 0;
     }
     .sidebar-title {
-      font-size: 15.5px;
+      font-size: 15px;
       font-weight: 800;
       color: var(--text-primary);
       line-height: 1.2;
