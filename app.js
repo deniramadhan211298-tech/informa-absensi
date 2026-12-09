@@ -498,30 +498,52 @@
       if (typeof onDone === 'function') onDone(APP.trimmedLogoCache[logoUrl]);
       return;
     }
+    var processImageObj = function(imgEl) {
+      var maxSide = 800;
+      var scale = Math.min(1, maxSide / Math.max(imgEl.width || 1, imgEl.height || 1));
+      var cw = Math.max(1, Math.round((imgEl.width || 1) * scale));
+      var ch = Math.max(1, Math.round((imgEl.height || 1) * scale));
+      var c = document.createElement('canvas');
+      c.width = cw;
+      c.height = ch;
+      c.getContext('2d').drawImage(imgEl, 0, 0, cw, ch);
+      var trimmed = trimLogoCanvas(c);
+      var outUrl = (trimmed.width === cw && trimmed.height === ch && logoUrl.indexOf('data:') !== 0)
+        ? logoUrl
+        : trimmed.toDataURL('image/png');
+      APP.trimmedLogoCache[logoUrl] = outUrl;
+      if (typeof onDone === 'function') onDone(outUrl);
+    };
     var probe = new Image();
     if (logoUrl.indexOf('data:') !== 0) probe.crossOrigin = 'anonymous';
     probe.onload = function() {
       try {
-        var maxSide = 800;
-        var scale = Math.min(1, maxSide / Math.max(probe.width || 1, probe.height || 1));
-        var cw = Math.max(1, Math.round((probe.width || 1) * scale));
-        var ch = Math.max(1, Math.round((probe.height || 1) * scale));
-        var c = document.createElement('canvas');
-        c.width = cw;
-        c.height = ch;
-        c.getContext('2d').drawImage(probe, 0, 0, cw, ch);
-        var trimmed = trimLogoCanvas(c);
-        var outUrl = (trimmed.width === cw && trimmed.height === ch && logoUrl.indexOf('data:') !== 0)
-          ? logoUrl
-          : trimmed.toDataURL('image/png');
-        APP.trimmedLogoCache[logoUrl] = outUrl;
-        if (typeof onDone === 'function') onDone(outUrl);
+        processImageObj(probe);
       } catch (e) {
         APP.trimmedLogoCache[logoUrl] = logoUrl;
       }
     };
     probe.onerror = function() {
-      APP.trimmedLogoCache[logoUrl] = logoUrl;
+      if (logoUrl.indexOf('http') === 0 && typeof fetch === 'function') {
+        fetch(logoUrl, { mode: 'cors', cache: 'no-store' })
+          .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+          .then(function(blob) {
+            var objUrl = URL.createObjectURL(blob);
+            var img2 = new Image();
+            img2.onload = function() {
+              try { processImageObj(img2); } catch (e2) { APP.trimmedLogoCache[logoUrl] = logoUrl; }
+              try { URL.revokeObjectURL(objUrl); } catch (e3) {}
+            };
+            img2.onerror = function() {
+              APP.trimmedLogoCache[logoUrl] = logoUrl;
+              try { URL.revokeObjectURL(objUrl); } catch (e4) {}
+            };
+            img2.src = objUrl;
+          })
+          .catch(function() { APP.trimmedLogoCache[logoUrl] = logoUrl; });
+      } else {
+        APP.trimmedLogoCache[logoUrl] = logoUrl;
+      }
     };
     probe.src = logoUrl;
   }
@@ -2621,7 +2643,7 @@
         if (a < 16) return true;
         var maxC = Math.max(r, g, b);
         var minC = Math.min(r, g, b);
-        return minC > 240 && (maxC - minC) <= 12;
+        return minC > 235 && (maxC - minC) <= 15;
       };
       var minX = w, minY = h, maxX = -1, maxY = -1;
       for (var y = 0; y < h; y++) {
@@ -2635,7 +2657,7 @@
         }
       }
       if (maxX < minX || maxY < minY) return canvas;
-      var pad = 2;
+      var pad = 1;
       minX = Math.max(0, minX - pad);
       minY = Math.max(0, minY - pad);
       maxX = Math.min(w - 1, maxX + pad);
