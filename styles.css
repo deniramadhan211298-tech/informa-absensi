@@ -1375,3 +1375,87 @@ html.has-saved-session #loginScreen { display: none !important; }
   gap: 10px;
 }
 .notif-item-btn:hover { border-color: #FCA5A5; background: #FEF2F2; }
+
+/* Skeleton Screen Loading (Shimmer Keyframe) */
+html.is-boot-skeleton #appShell { display: flex !important; }
+html.is-boot-skeleton #subViewHeader,
+html.is-boot-skeleton .view-section { display: none !important; }
+#appSkeletonView { display: none; padding: 14px; }
+html.is-boot-skeleton #appSkeletonView { display: block; }
+@media (min-width: 992px) { #appSkeletonView { padding: 0; } }
+
+@keyframes skShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes skSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+.is-spinning svg {
+  animation: skSpin 0.8s linear infinite;
+}
+.sk-box, .sk-circle {
+  background: linear-gradient(90deg, #E5E7EB 0%, #F8FAFC 48%, #E5E7EB 95%);
+  background-size: 200% 100%;
+  animation: skShimmer 1.35s ease-in-out infinite;
+}
+.sk-box { border-radius: 8px; }
+.sk-circle { border-radius: 50%; flex-shrink: 0; }
+.sk-stack { display: flex; flex-direction: column; }
+.sk-greeting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
+}
+.sk-greeting-left { display: flex; align-items: center; gap: 11px; }
+.sk-hero-card {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  box-shadow: var(--shadow-sm);
+}
+.sk-hero-head { height: 38px; border-radius: 0; }
+.sk-hero-body { padding: 18px 16px; }
+.sk-metrics-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.sk-metric-box {
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  padding: 12px;
+}
+.sk-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.sk-grid-4x2 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px 6px;
+}
+.sk-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.sk-tile-ico { width: 44px; height: 44px; border-radius: 14px; }
+.sk-tile-lbl { width: 52px; height: 10px; border-radius: 6px; }
+.sk-list-card {
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  padding: 14px;
+  background: #FFFFFF;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-box, .sk-circle { animation: none; background: #E5E7EB; }
+  .is-spinning svg { animation: none; }
+}

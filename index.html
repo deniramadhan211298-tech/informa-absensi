@@ -15,7 +15,7 @@
     (function(){
       try {
         if (localStorage.getItem('INFORMA_TOKEN') || sessionStorage.getItem('INFORMA_TOKEN')) {
-          document.documentElement.classList.add('has-saved-session');
+          document.documentElement.classList.add('has-saved-session', 'is-boot-skeleton');
         }
       } catch (e) {}
     })();
@@ -145,6 +145,82 @@
 
     <!-- MAIN CONTENT -->
     <main class="main-content">
+
+      <!-- SKELETON SCREEN LOADING (SHIMMER GRADIENT) -->
+      <div id="appSkeletonView" class="skeleton-screen" aria-hidden="true">
+        <div class="mobile-home-wrap">
+          <div class="sk-greeting-row">
+            <div class="sk-greeting-left">
+              <div class="sk-circle" style="width:42px;height:42px;"></div>
+              <div class="sk-stack" style="gap:7px;">
+                <div class="sk-box" style="width:92px;height:12px;"></div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="sk-box" style="width:148px;height:16px;"></div>
+                  <div class="sk-box" style="width:54px;height:16px;border-radius:999px;"></div>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <div class="sk-circle" style="width:34px;height:34px;"></div>
+              <div class="sk-circle" style="width:34px;height:34px;"></div>
+            </div>
+          </div>
+
+          <div class="sk-hero-card">
+            <div class="sk-hero-head sk-box"></div>
+            <div class="sk-hero-body">
+              <div class="sk-box" style="width:62%;height:16px;margin:0 auto;"></div>
+              <div class="sk-box" style="width:36%;height:20px;margin:10px auto 0;"></div>
+              <div style="display:flex;justify-content:center;gap:8px;margin-top:12px;">
+                <div class="sk-box" style="width:96px;height:24px;border-radius:999px;"></div>
+                <div class="sk-box" style="width:112px;height:24px;border-radius:999px;"></div>
+              </div>
+              <div class="sk-box" style="width:100%;height:44px;border-radius:14px;margin-top:14px;"></div>
+            </div>
+          </div>
+
+          <div class="sk-metrics-3">
+            <div class="sk-metric-box">
+              <div class="sk-box" style="width:74%;height:11px;"></div>
+              <div class="sk-box" style="width:38%;height:20px;margin-top:8px;"></div>
+            </div>
+            <div class="sk-metric-box">
+              <div class="sk-box" style="width:68%;height:11px;"></div>
+              <div class="sk-box" style="width:38%;height:20px;margin-top:8px;"></div>
+            </div>
+            <div class="sk-metric-box">
+              <div class="sk-box" style="width:78%;height:11px;"></div>
+              <div class="sk-box" style="width:38%;height:20px;margin-top:8px;"></div>
+            </div>
+          </div>
+
+          <div class="sk-card">
+            <div class="sk-grid-4x2">
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+              <div class="sk-tile"><div class="sk-box sk-tile-ico"></div><div class="sk-box sk-tile-lbl"></div></div>
+            </div>
+          </div>
+
+          <div class="sk-card">
+            <div class="sk-box" style="width:52%;height:15px;"></div>
+            <div class="sk-box" style="width:88%;height:12px;margin-top:10px;"></div>
+            <div class="sk-box" style="width:70%;height:12px;margin-top:7px;"></div>
+            <div style="display:flex;gap:12px;margin-top:16px;overflow:hidden;">
+              <div class="sk-circle" style="width:44px;height:44px;flex-shrink:0;"></div>
+              <div class="sk-circle" style="width:44px;height:44px;flex-shrink:0;"></div>
+              <div class="sk-circle" style="width:44px;height:44px;flex-shrink:0;"></div>
+              <div class="sk-circle" style="width:44px;height:44px;flex-shrink:0;"></div>
+              <div class="sk-circle" style="width:44px;height:44px;flex-shrink:0;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- TOP BAR FOR SUBVIEWS (Back + Title + Refresh) -->
       <header id="subViewHeader" class="sub-header hidden">
@@ -453,8 +529,8 @@
       <!-- =============================================================== -->
       <section id="viewLeaves" class="view-section">
         <div class="tab-pills-bar" id="leaveScopeTabs">
-          <button type="button" class="tab-pill active non-admin-only" data-scope="mine" onclick="switchLeaveScope('mine')">Pengajuan Saya</button>
-          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchLeaveScope('approval')">
+          <button type="button" class="tab-pill active non-admin-only" data-scope="mine" onclick="switchLeaveScope('mine', true)">Pengajuan Saya</button>
+          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchLeaveScope('approval', true)">
             <span>Persetujuan &amp; Monitoring</span>
             <span class="badge-pill hidden" id="leaveApprovalTabBadge" style="margin-left:6px;">0</span>
           </button>
@@ -515,8 +591,8 @@
       <!-- =============================================================== -->
       <section id="viewOvertimes" class="view-section">
         <div class="tab-pills-bar" id="overtimeScopeTabs">
-          <button type="button" class="tab-pill active non-admin-only" data-scope="mine" onclick="switchOvertimeScope('mine')">Lembur Saya</button>
-          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchOvertimeScope('approval')">
+          <button type="button" class="tab-pill active non-admin-only" data-scope="mine" onclick="switchOvertimeScope('mine', true)">Lembur Saya</button>
+          <button type="button" class="tab-pill manager-only hidden" data-scope="approval" onclick="switchOvertimeScope('approval', true)">
             <span>Persetujuan &amp; Monitoring</span>
             <span class="badge-pill hidden" id="overtimeApprovalTabBadge" style="margin-left:6px;">0</span>
           </button>

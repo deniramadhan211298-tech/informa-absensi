@@ -282,6 +282,68 @@
     try { document.documentElement.classList.remove('has-saved-session'); } catch (e) {}
   }
 
+  function setRefreshButtonsSpinning(spinning) {
+    var btns = document.querySelectorAll('[onclick*="forceRefreshCurrentView"]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('is-spinning', !!spinning);
+    }
+  }
+
+  function setSkeletonLoading(active) {
+    try {
+      document.documentElement.classList.toggle('is-boot-skeleton', !!active);
+    } catch (e) {}
+    setRefreshButtonsSpinning(!!active);
+  }
+
+  function renderTableSkeletonHtml(colCount, rowCount, withAvatar) {
+    var html = '';
+    var rows = rowCount || 4;
+    for (var r = 0; r < rows; r++) {
+      html += '<tr class="sk-tr">';
+      for (var c = 0; c < colCount; c++) {
+        if (c === 0 && withAvatar) {
+          html += '<td><div style="display:flex;align-items:center;gap:10px;">' +
+            '<div class="sk-circle" style="width:34px;height:34px;"></div>' +
+            '<div class="sk-stack" style="gap:6px;flex:1;">' +
+              '<div class="sk-box" style="width:72%;height:13px;"></div>' +
+              '<div class="sk-box" style="width:48%;height:10px;"></div>' +
+            '</div>' +
+          '</div></td>';
+        } else {
+          html += '<td><div class="sk-stack" style="gap:6px;">' +
+            '<div class="sk-box" style="width:' + (c % 2 === 0 ? '78%' : '62%') + ';height:12px;"></div>' +
+            '<div class="sk-box" style="width:' + (c % 2 === 0 ? '48%' : '40%') + ';height:10px;"></div>' +
+          '</div></td>';
+        }
+      }
+      html += '</tr>';
+    }
+    return html;
+  }
+
+  function renderCardsSkeletonHtml(cardCount) {
+    var html = '';
+    var count = cardCount || 3;
+    for (var i = 0; i < count; i++) {
+      html += '<div class="sk-list-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">' +
+          '<div style="display:flex;align-items:center;gap:10px;flex:1;">' +
+            '<div class="sk-circle" style="width:36px;height:36px;"></div>' +
+            '<div class="sk-stack" style="gap:7px;flex:1;">' +
+              '<div class="sk-box" style="width:55%;height:14px;"></div>' +
+              '<div class="sk-box" style="width:38%;height:11px;"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="sk-box" style="width:72px;height:22px;border-radius:999px;"></div>' +
+        '</div>' +
+        '<div class="sk-box" style="width:88%;height:12px;margin-top:12px;"></div>' +
+        '<div class="sk-box" style="width:54%;height:12px;margin-top:6px;"></div>' +
+      '</div>';
+    }
+    return html;
+  }
+
   function invalidateAllCaches() {
     APP.cache = { team: null, logs: null, leaves: {}, overtimes: {}, payroll: {}, office: null };
   }
@@ -316,27 +378,34 @@
       APP.token = savedToken;
       var snap = getBootstrapSnapshot();
       var initialView = getLastViewName();
+      var skStart = Date.now();
+      setSkeletonLoading(true);
       if (snap && snap.user) {
-        applyBootstrapData(snap);
-        showAppShell(initialView);
+        APP.user = snap.user;
+        APP.office = snap.office;
+        applyBrandLogo(snap.office ? snap.office.logoKopUrl : '');
+        renderRoleVisibility();
       }
       callServer('getBootstrapData', savedToken)
         .then(function(data) {
-          saveBootstrapSnapshot(data);
-          applyBootstrapData(data);
-          if (!snap || !snap.user) {
+          var wait = Math.max(0, 260 - (Date.now() - skStart));
+          setTimeout(function() {
+            saveBootstrapSnapshot(data);
+            applyBootstrapData(data);
+            setSkeletonLoading(false);
             showAppShell(initialView);
-          } else if (APP.currentView && APP.currentView !== 'home') {
-            navigateTo(APP.currentView);
-          }
+          }, wait);
         })
         .catch(function() {
+          setSkeletonLoading(false);
           clearSavedSession();
           APP.token = '';
           APP.user = null;
           document.getElementById('appShell').classList.add('hidden');
           document.getElementById('loginScreen').classList.remove('hidden');
         });
+    } else {
+      setSkeletonLoading(false);
     }
   });
 
@@ -861,14 +930,24 @@
 
   function forceRefreshCurrentView() {
     if (APP.currentView === 'home') {
+      var skStart = Date.now();
+      setSkeletonLoading(true);
       callServer('getBootstrapData', APP.token)
         .then(function(data) {
-          invalidateAllCaches();
-          applyBootstrapData(data);
-          detectPassiveGps();
-          showToast('Data beranda diperbarui.', 'success');
+          var wait = Math.max(0, 260 - (Date.now() - skStart));
+          setTimeout(function() {
+            invalidateAllCaches();
+            saveBootstrapSnapshot(data);
+            applyBootstrapData(data);
+            setSkeletonLoading(false);
+            detectPassiveGps();
+            showToast('Data beranda diperbarui.', 'success');
+          }, wait);
         })
-        .catch(function(err) { showToast(err.message, 'error'); });
+        .catch(function(err) {
+          setSkeletonLoading(false);
+          showToast(err.message, 'error');
+        });
     } else if (APP.currentView === 'team') loadTeamView(true);
     else if (APP.currentView === 'logs') loadAttendanceLogs(true);
     else if (APP.currentView === 'leaves') loadLeaves(true);
@@ -1148,6 +1227,10 @@
     }
 
     var isAdmin = isCurrentAdmin();
+    var teamBody = document.getElementById('teamTableBody');
+    if (teamBody) teamBody.innerHTML = renderTableSkeletonHtml(isAdmin ? 5 : 4, 4, true);
+    setRefreshButtonsSpinning(true);
+
     var promises = [callServer('getTeamStatusToday', APP.token, {})];
     if (isAdmin) {
       promises.push(callServer('getEmployees', APP.token, { limit: 200, offset: 0 }));
@@ -1166,6 +1249,9 @@
       })
       .catch(function(err) {
         showToast(err.message, 'error');
+      })
+      .finally(function() {
+        setRefreshButtonsSpinning(false);
       });
   }
 
@@ -1374,6 +1460,12 @@
       offset: APP.logsOffset
     };
 
+    var logsBody = document.getElementById('logsTableBody');
+    if (logsBody && (APP.logsOffset === 0 || resetOffset)) {
+      logsBody.innerHTML = renderTableSkeletonHtml(5, 4, true);
+    }
+    setRefreshButtonsSpinning(true);
+
     callServer('getAttendanceLogs', APP.token, params)
       .then(function(res) {
         if (APP.logsOffset === 0) {
@@ -1387,6 +1479,9 @@
       })
       .catch(function(err) {
         showToast(err.message, 'error');
+      })
+      .finally(function() {
+        setRefreshButtonsSpinning(false);
       });
   }
 
@@ -1521,6 +1616,10 @@
       return;
     }
 
+    var leavesEl = document.getElementById('leavesListContainer');
+    if (leavesEl) leavesEl.innerHTML = renderCardsSkeletonHtml(3);
+    setRefreshButtonsSpinning(true);
+
     callServer('getLeaves', APP.token, { scope: APP.leaveScope, status: statusF, limit: 30, offset: 0 })
       .then(function(res) {
         APP.cache.leaves[cacheKey] = res.items;
@@ -1528,6 +1627,9 @@
       })
       .catch(function(err) {
         showToast(err.message, 'error');
+      })
+      .finally(function() {
+        setRefreshButtonsSpinning(false);
       });
   }
 
@@ -1659,12 +1761,17 @@
       return;
     }
 
+    var otEl = document.getElementById('overtimesListContainer');
+    if (otEl) otEl.innerHTML = renderCardsSkeletonHtml(3);
+    setRefreshButtonsSpinning(true);
+
     callServer('getOvertimes', APP.token, { scope: APP.overtimeScope, status: statusF, limit: 30, offset: 0 })
       .then(function(res) {
         APP.cache.overtimes[key] = res.items;
         renderOvertimesList(res.items);
       })
-      .catch(function(err) { showToast(err.message, 'error'); });
+      .catch(function(err) { showToast(err.message, 'error'); })
+      .finally(function() { setRefreshButtonsSpinning(false); });
   }
 
   function renderOvertimesList(items) {
@@ -1773,6 +1880,10 @@
       return;
     }
 
+    var payBody = document.getElementById('payrollTableBody');
+    if (payBody) payBody.innerHTML = renderTableSkeletonHtml(5, 4, true);
+    setRefreshButtonsSpinning(true);
+
     callServer('getPayrollList', APP.token, { periodeBulan: periode })
       .then(function(res) {
         APP.office = res.office || APP.office;
@@ -1780,7 +1891,8 @@
         APP.cache.payroll[periode] = res;
         renderPayrollTable();
       })
-      .catch(function(err) { showToast(err.message, 'error'); });
+      .catch(function(err) { showToast(err.message, 'error'); })
+      .finally(function() { setRefreshButtonsSpinning(false); });
   }
 
   function filterPayrollLocal() {
@@ -2053,6 +2165,12 @@
       return;
     }
 
+    var shEl = document.getElementById('shiftsListContainer');
+    var anEl = document.getElementById('announcementsAdminList');
+    if (shEl) shEl.innerHTML = renderCardsSkeletonHtml(2);
+    if (anEl) anEl.innerHTML = renderCardsSkeletonHtml(2);
+    setRefreshButtonsSpinning(true);
+
     Promise.all([
       callServer('getShifts', APP.token),
       callServer('getAnnouncements', APP.token)
@@ -2064,7 +2182,8 @@
         renderShiftsList(res[0]);
         renderAnnouncementsAdmin(res[1]);
       })
-      .catch(function(err) { showToast(err.message, 'error'); });
+      .catch(function(err) { showToast(err.message, 'error'); })
+      .finally(function() { setRefreshButtonsSpinning(false); });
   }
 
   function initOrUpdateOfficeMap(lat, lng, radius) {
