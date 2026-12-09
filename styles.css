@@ -141,7 +141,7 @@ html.has-saved-session #loginScreen { display: none !important; }
     height: auto;
     background: #FFFFFF;
     border: 1px solid var(--border-light);
-    padding: 8px 12px;
+    padding: 8px 10px;
     margin: 0 auto;
     box-shadow: 0 3px 10px rgba(17, 24, 39, 0.08);
     overflow: hidden;
@@ -154,18 +154,21 @@ html.has-saved-session #loginScreen { display: none !important; }
     height: auto;
     padding: 5px 8px;
     margin: 0;
+    flex-shrink: 0;
   }
   .brand-mark img {
-    height: 52px;
+    height: auto;
+    max-height: 52px;
     width: auto;
-    max-width: 100%;
+    max-width: 196px;
     object-fit: contain;
     object-position: center;
     display: block;
     border-radius: 4px;
   }
   .brand-mark.sm.has-logo img {
-    height: 32px;
+    height: auto;
+    max-height: 30px;
     width: auto;
     max-width: 108px;
   }

@@ -484,27 +484,81 @@
     renderHomeView();
   }
 
+  function getEffectiveLogoUrl(rawUrl) {
+    var clean = String(rawUrl || '').trim();
+    if (!clean) return '';
+    if (APP.trimmedLogoCache && APP.trimmedLogoCache[clean]) return APP.trimmedLogoCache[clean];
+    return clean;
+  }
+
+  function autoTrimLogoUrl(logoUrl, onDone) {
+    if (!logoUrl) return;
+    APP.trimmedLogoCache = APP.trimmedLogoCache || {};
+    if (APP.trimmedLogoCache[logoUrl]) {
+      if (typeof onDone === 'function') onDone(APP.trimmedLogoCache[logoUrl]);
+      return;
+    }
+    var probe = new Image();
+    if (logoUrl.indexOf('data:') !== 0) probe.crossOrigin = 'anonymous';
+    probe.onload = function() {
+      try {
+        var maxSide = 800;
+        var scale = Math.min(1, maxSide / Math.max(probe.width || 1, probe.height || 1));
+        var cw = Math.max(1, Math.round((probe.width || 1) * scale));
+        var ch = Math.max(1, Math.round((probe.height || 1) * scale));
+        var c = document.createElement('canvas');
+        c.width = cw;
+        c.height = ch;
+        c.getContext('2d').drawImage(probe, 0, 0, cw, ch);
+        var trimmed = trimLogoCanvas(c);
+        var outUrl = (trimmed.width === cw && trimmed.height === ch && logoUrl.indexOf('data:') !== 0)
+          ? logoUrl
+          : trimmed.toDataURL('image/png');
+        APP.trimmedLogoCache[logoUrl] = outUrl;
+        if (typeof onDone === 'function') onDone(outUrl);
+      } catch (e) {
+        APP.trimmedLogoCache[logoUrl] = logoUrl;
+      }
+    };
+    probe.onerror = function() {
+      APP.trimmedLogoCache[logoUrl] = logoUrl;
+    };
+    probe.src = logoUrl;
+  }
+
   function applyBrandLogo(logoUrl) {
     var defaultSvgLg = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
     var defaultSvgSm = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
 
+    APP.activeRawLogoUrl = logoUrl || '';
     var loginMark = document.getElementById('loginBrandMark');
     var sideMark = document.getElementById('sidebarBrandMark');
     var prevWrap = document.getElementById('kopLogoPreviewWrap');
     var prevImg = document.getElementById('kopLogoPreviewImg');
+    var effUrl = getEffectiveLogoUrl(logoUrl);
 
-    if (logoUrl) {
+    if (effUrl) {
       if (loginMark) {
         loginMark.classList.add('has-logo');
-        loginMark.innerHTML = '<img src="' + escHtml(logoUrl) + '" alt="Logo" onerror="this.parentNode.classList.remove(\'has-logo\');this.parentNode.innerHTML=\'' + defaultSvgLg.replace(/'/g, "\\'") + '\'">';
+        loginMark.innerHTML = '<img src="' + escHtml(effUrl) + '" alt="Logo" onerror="this.parentNode.classList.remove(\'has-logo\');this.parentNode.innerHTML=\'' + defaultSvgLg.replace(/'/g, "\\'") + '\'">';
       }
       if (sideMark) {
         sideMark.classList.add('has-logo');
-        sideMark.innerHTML = '<img src="' + escHtml(logoUrl) + '" alt="Logo" onerror="this.parentNode.classList.remove(\'has-logo\');this.parentNode.innerHTML=\'' + defaultSvgSm.replace(/'/g, "\\'") + '\'">';
+        sideMark.innerHTML = '<img src="' + escHtml(effUrl) + '" alt="Logo" onerror="this.parentNode.classList.remove(\'has-logo\');this.parentNode.innerHTML=\'' + defaultSvgSm.replace(/'/g, "\\'") + '\'">';
       }
       if (prevWrap && prevImg) {
-        prevImg.src = logoUrl;
+        prevImg.src = effUrl;
         prevWrap.classList.remove('hidden');
+      }
+      if (!APP.trimmedLogoCache || !APP.trimmedLogoCache[logoUrl]) {
+        autoTrimLogoUrl(logoUrl, function(trimmedUrl) {
+          if (APP.activeRawLogoUrl !== logoUrl || !trimmedUrl || trimmedUrl === effUrl) return;
+          var lgImg = loginMark ? loginMark.querySelector('img') : null;
+          var smImg = sideMark ? sideMark.querySelector('img') : null;
+          if (lgImg) lgImg.src = trimmedUrl;
+          if (smImg) smImg.src = trimmedUrl;
+          if (prevImg) prevImg.src = trimmedUrl;
+        });
       }
     } else {
       if (loginMark) {
@@ -2086,8 +2140,9 @@
       kontakKop: '-',
       logoKopUrl: ''
     };
-    var logoHtml = o.logoKopUrl
-      ? '<img src="' + escHtml(o.logoKopUrl) + '" class="kop-logo" crossorigin="anonymous" onerror="this.style.display=\'none\'">'
+    var kopLogoSrc = getEffectiveLogoUrl(o.logoKopUrl);
+    var logoHtml = kopLogoSrc
+      ? '<img src="' + escHtml(kopLogoSrc) + '" class="kop-logo" crossorigin="anonymous" onerror="this.style.display=\'none\'">'
       : '<div class="kop-logo-placeholder">IN</div>';
 
     return '<div class="kop-surat">' +
@@ -2562,9 +2617,11 @@
       var ctx = canvas.getContext('2d');
       var data = ctx.getImageData(0, 0, w, h).data;
       var isEmptyPx = function(idx) {
-        var a = data[idx + 3];
-        if (a < 12) return true;
-        return data[idx] > 248 && data[idx + 1] > 248 && data[idx + 2] > 248;
+        var r = data[idx], g = data[idx + 1], b = data[idx + 2], a = data[idx + 3];
+        if (a < 16) return true;
+        var maxC = Math.max(r, g, b);
+        var minC = Math.min(r, g, b);
+        return minC > 240 && (maxC - minC) <= 12;
       };
       var minX = w, minY = h, maxX = -1, maxY = -1;
       for (var y = 0; y < h; y++) {
@@ -2578,7 +2635,7 @@
         }
       }
       if (maxX < minX || maxY < minY) return canvas;
-      var pad = 4;
+      var pad = 2;
       minX = Math.max(0, minX - pad);
       minY = Math.max(0, minY - pad);
       maxX = Math.min(w - 1, maxX + pad);
