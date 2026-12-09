@@ -1191,24 +1191,53 @@ html.has-saved-session #loginScreen { display: none !important; }
   .pdf-sign-space { height: 54px; }
 
   @media print {
-    body * { visibility: hidden; }
-    #printPreviewModal, #printPreviewModal * { visibility: visible; }
-    #printPreviewModal {
+    @page { size: A4 portrait; margin: 10mm; }
+    html, body {
+      background: #FFFFFF !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
+    body > *:not(#printPreviewModal) {
+      display: none !important;
+    }
+    #printPreviewModal:not(.hidden) {
       position: static !important;
+      inset: auto !important;
       background: #FFFFFF !important;
       padding: 0 !important;
+      margin: 0 !important;
       display: block !important;
+      width: 100% !important;
+      height: auto !important;
     }
-    .modal-sheet {
+    #printPreviewModal .modal-sheet {
       max-width: 100% !important;
+      width: 100% !important;
       max-height: none !important;
+      border: none !important;
+      border-radius: 0 !important;
       box-shadow: none !important;
       padding: 0 !important;
+      margin: 0 !important;
       overflow: visible !important;
     }
     .no-print { display: none !important; }
-    .print-scroll-wrap { background: #FFFFFF !important; padding: 0 !important; overflow: visible !important; }
-    .a4-sheet { box-shadow: none !important; padding: 10mm !important; max-width: 100% !important; }
+    .print-scroll-wrap {
+      background: #FFFFFF !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      overflow: visible !important;
+      max-height: none !important;
+    }
+    .a4-sheet {
+      box-shadow: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      max-width: 100% !important;
+      width: 100% !important;
+    }
   }
 
 /* Vercel API Setup Box */
