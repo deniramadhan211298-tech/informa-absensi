@@ -1269,3 +1269,68 @@
   max-width: 320px; margin: 12px auto 0;
 }
 .crop-zoom-row input[type="range"] { flex: 1; padding: 0; border: none; box-shadow: none; }
+
+/* Sidebar Top Bell & Notification Modal */
+.notif-bell-btn {
+  position: relative;
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border-light);
+  background: #F8FAFC;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: var(--transition);
+}
+.notif-bell-btn:hover { background: #FEF2F2; color: var(--red-primary); border-color: #FECACA; }
+.greeting-actions .notif-bell-btn,
+.sub-header-actions .notif-bell-btn {
+  margin-left: 0;
+}
+.notif-dot-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red-primary);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #FFFFFF;
+}
+.notif-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: #F8FAFC;
+}
+.notif-item-btn {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: #FFFFFF;
+  cursor: pointer;
+  transition: var(--transition);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.notif-item-btn:hover { border-color: #FCA5A5; background: #FEF2F2; }

@@ -319,15 +319,99 @@ async function getSessionUser(token) {
   return mapEmployeeUser(r);
 }
 
+function normalizeAccessLevel(rawLevel, fallbackPeran) {
+  var lvl = String(rawLevel || '').trim().toLowerCase();
+  if (lvl === 'admin') return 'Admin';
+  if (lvl === 'atasan') return 'Atasan';
+  if (lvl === 'karyawan') return 'Karyawan';
+
+  var p = String(fallbackPeran || '').trim().toLowerCase();
+  if (p.indexOf('[admin]') !== -1 || p === 'admin') return 'Admin';
+  if (p.indexOf('[atasan]') !== -1 || p === 'atasan') return 'Atasan';
+  if (p.indexOf('[karyawan]') !== -1 || p === 'karyawan') return 'Karyawan';
+  return 'Karyawan';
+}
+
+function parseRoleAndAccess(peranRaw, aksesLevelCol) {
+  var raw = String(peranRaw || 'Karyawan').trim() || 'Karyawan';
+  var match = raw.match(/^(.*)\s+\[(Admin|Atasan|Karyawan)\]$/i);
+  var cleanLabel = match ? match[1].trim() : raw;
+  var encodedLevel = match ? match[2] : '';
+  var aksesLevel = normalizeAccessLevel(aksesLevelCol || encodedLevel, raw);
+  return {
+    peran: cleanLabel || 'Karyawan',
+    aksesLevel: aksesLevel
+  };
+}
+
+function buildEmployeeLookup(empRows) {
+  var byKey = {};
+  for (var i = 0; i < (empRows || []).length; i++) {
+    var row = empRows[i];
+    var idKey = String(row.id_karyawan || '').trim().toLowerCase();
+    var userKey = String(row.username || '').trim().toLowerCase();
+    var nameKey = String(row.nama_lengkap || '').trim().toLowerCase();
+    if (idKey) byKey[idKey] = row;
+    if (userKey && !byKey[userKey]) byKey[userKey] = row;
+    if (nameKey && !byKey[nameKey]) byKey[nameKey] = row;
+  }
+  return {
+    byKey: byKey,
+    resolveEmp: function(ref) {
+      var k = String(ref || '').trim().toLowerCase();
+      if (!k) return null;
+      if (byKey[k]) return byKey[k];
+      var parenIdx = k.lastIndexOf('(');
+      if (parenIdx > 0 && k.charAt(k.length - 1) === ')') {
+        var inner = k.slice(parenIdx + 1, -1).trim();
+        if (byKey[inner]) return byKey[inner];
+        var prefix = k.slice(0, parenIdx).trim();
+        if (byKey[prefix]) return byKey[prefix];
+      }
+      return null;
+    },
+    resolveDisplayName: function(ref) {
+      var clean = String(ref || '').trim();
+      if (!clean) return '-';
+      var found = this.resolveEmp(clean);
+      return found ? found.nama_lengkap : clean;
+    }
+  };
+}
+
+function getEffectiveSupervisorRef(requesterEmpRow, storedAtasanRef) {
+  var liveRef = requesterEmpRow ? String(requesterEmpRow.id_atasan || '').trim() : '';
+  if (liveRef) return liveRef;
+  return String(storedAtasanRef || '').trim();
+}
+
+function isSupervisorMatch(approver, requesterEmpRow, storedAtasanRef, empLookup) {
+  if (!approver || approver.aksesLevel === 'Karyawan') return false;
+  var effectiveRef = getEffectiveSupervisorRef(requesterEmpRow, storedAtasanRef);
+  if (!effectiveRef) {
+    return approver.aksesLevel === 'Admin';
+  }
+  var resolvedSup = empLookup ? empLookup.resolveEmp(effectiveRef) : null;
+  if (resolvedSup && resolvedSup.id_karyawan === approver.idKaryawan) return true;
+
+  var lowRef = effectiveRef.toLowerCase();
+  if (approver.idKaryawan && approver.idKaryawan.toLowerCase() === lowRef) return true;
+  if (approver.username && approver.username.toLowerCase() === lowRef) return true;
+  if (approver.namaLengkap && approver.namaLengkap.toLowerCase() === lowRef) return true;
+  return false;
+}
+
 // ============================================================================
 // MAPPER KOLOM SNAKE_CASE -> CAMELCASE (Kompatibel Penuh dengan Frontend)
 // ============================================================================
 function mapEmployeeUser(r) {
+  var roleInfo = parseRoleAndAccess(r.peran, r.akses_level);
   return {
     idKaryawan: r.id_karyawan,
     username: r.username,
     namaLengkap: r.nama_lengkap,
-    peran: r.peran,
+    peran: roleInfo.peran,
+    aksesLevel: roleInfo.aksesLevel,
     jabatan: r.jabatan || '',
     departemen: r.departemen || '',
     idAtasan: r.id_atasan || '',
@@ -478,21 +562,63 @@ async function getShiftMap() {
 }
 
 async function countPendingApprovals(user) {
-  if (!user || user.peran === 'Karyawan') return 0;
-  var cutiParams = { status_approval: 'eq.Menunggu', select: 'id_pengajuan,id_atasan' };
-  var lemburParams = { status_approval: 'eq.Menunggu', select: 'id_lembur,id_atasan' };
-  if (user.peran === 'Atasan') {
-    cutiParams.id_atasan = 'eq.' + user.idKaryawan;
-    lemburParams.id_atasan = 'eq.' + user.idKaryawan;
-  } else if (user.peran === 'Admin') {
-    cutiParams.or = '(id_atasan.eq.' + user.idKaryawan + ',id_atasan.eq.)';
-    lemburParams.or = '(id_atasan.eq.' + user.idKaryawan + ',id_atasan.eq.)';
-  }
+  var empty = { cuti: 0, lembur: 0, total: 0, items: [] };
+  if (!user || user.aksesLevel === 'Karyawan') return empty;
+
   var results = await Promise.all([
-    sbSelect('pengajuan_cuti', cutiParams),
-    sbSelect('pengajuan_lembur', lemburParams)
+    sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' }),
+    sbSelect('pengajuan_cuti', { status_approval: 'eq.Menunggu', select: 'id_pengajuan,id_karyawan,nama_karyawan,id_atasan,jenis,tanggal_mulai,tanggal_pengajuan', order: 'tanggal_pengajuan.desc' }),
+    sbSelect('pengajuan_lembur', { status_approval: 'eq.Menunggu', select: 'id_lembur,id_karyawan,nama_karyawan,id_atasan,tanggal_lembur,jam_mulai,jam_selesai,tanggal_pengajuan', order: 'tanggal_pengajuan.desc' })
   ]);
-  return results[0].rows.length + results[1].rows.length;
+
+  var empLookup = buildEmployeeLookup(results[0].rows);
+  var cutiRows = results[1].rows;
+  var lemburRows = results[2].rows;
+
+  var cutiCount = 0;
+  var lemburCount = 0;
+  var items = [];
+
+  for (var i = 0; i < cutiRows.length; i++) {
+    var cr = cutiRows[i];
+    var reqEmp = empLookup.resolveEmp(cr.id_karyawan);
+    if (isSupervisorMatch(user, reqEmp, cr.id_atasan, empLookup)) {
+      cutiCount++;
+      if (items.length < 15) {
+        items.push({
+          type: 'leave',
+          id: cr.id_pengajuan,
+          namaKaryawan: cr.nama_karyawan,
+          label: cr.jenis + ' (' + cr.tanggal_mulai + ')',
+          tanggalPengajuan: cr.tanggal_pengajuan || ''
+        });
+      }
+    }
+  }
+
+  for (var j = 0; j < lemburRows.length; j++) {
+    var lr = lemburRows[j];
+    var reqEmpL = empLookup.resolveEmp(lr.id_karyawan);
+    if (isSupervisorMatch(user, reqEmpL, lr.id_atasan, empLookup)) {
+      lemburCount++;
+      if (items.length < 20) {
+        items.push({
+          type: 'overtime',
+          id: lr.id_lembur,
+          namaKaryawan: lr.nama_karyawan,
+          label: 'Lembur (' + lr.tanggal_lembur + ' ' + lr.jam_mulai + '-' + lr.jam_selesai + ')',
+          tanggalPengajuan: lr.tanggal_pengajuan || ''
+        });
+      }
+    }
+  }
+
+  return {
+    cuti: cutiCount,
+    lembur: lemburCount,
+    total: cutiCount + lemburCount,
+    items: items
+  };
 }
 
 async function buildTeamStatusList(currentUser) {
@@ -517,10 +643,7 @@ async function buildTeamStatusList(currentUser) {
     leaveTodayMap[cutiRows[j].id_karyawan] = cutiRows[j].jenis;
   }
 
-  var nameMap = {};
-  for (var n = 0; n < empRows.length; n++) {
-    nameMap[empRows[n].id_karyawan] = empRows[n].nama_lengkap;
-  }
+  var empLookup = buildEmployeeLookup(empRows);
 
   var list = [];
   var counts = { hadir: 0, bekerja: 0, cuti: 0, belumMasuk: 0, total: 0 };
@@ -529,6 +652,7 @@ async function buildTeamStatusList(currentUser) {
     var er = empRows[k];
     var absObj = absTodayMap[er.id_karyawan] || null;
     var leaveJenis = leaveTodayMap[er.id_karyawan] || '';
+    var roleInfo = parseRoleAndAccess(er.peran, er.akses_level);
 
     var statusHarian = 'Belum Masuk';
     var statusBadge = 'absent';
@@ -555,11 +679,12 @@ async function buildTeamStatusList(currentUser) {
     list.push({
       idKaryawan: er.id_karyawan,
       namaLengkap: er.nama_lengkap,
-      peran: er.peran,
+      peran: roleInfo.peran,
+      aksesLevel: roleInfo.aksesLevel,
       jabatan: er.jabatan || '',
       departemen: er.departemen || '',
       idAtasan: er.id_atasan || '',
-      namaAtasan: nameMap[er.id_atasan] || '-',
+      namaAtasan: empLookup.resolveDisplayName(er.id_atasan),
       fotoUrl: er.foto_profil_url || (absObj ? absObj.fotoMasukUrl : ''),
       statusHarian: statusHarian,
       statusBadge: statusBadge,
@@ -571,10 +696,12 @@ async function buildTeamStatusList(currentUser) {
     });
   }
 
-  if (currentUser && currentUser.peran === 'Atasan') {
+  if (currentUser && currentUser.aksesLevel === 'Atasan') {
     list.sort(function(a, b) {
-      var aDirect = a.idAtasan === currentUser.idKaryawan ? 0 : 1;
-      var bDirect = b.idAtasan === currentUser.idKaryawan ? 0 : 1;
+      var aSup = empLookup.resolveEmp(a.idAtasan);
+      var bSup = empLookup.resolveEmp(b.idAtasan);
+      var aDirect = (a.idAtasan === currentUser.idKaryawan || (aSup && aSup.id_karyawan === currentUser.idKaryawan)) ? 0 : 1;
+      var bDirect = (b.idAtasan === currentUser.idKaryawan || (bSup && bSup.id_karyawan === currentUser.idKaryawan)) ? 0 : 1;
       return aDirect - bDirect;
     });
   }
@@ -628,7 +755,8 @@ async function buildHomePayload(user) {
     announcements: announcements,
     teamList: results[4].list,
     teamCounts: results[4].counts,
-    pendingApprovalsCount: results[5],
+    pendingApprovals: results[5],
+    pendingApprovalsCount: results[5].total,
     serverNow: formatNowJakarta('yyyy-MM-dd HH:mm:ss'),
     serverDate: todayStr
   };
@@ -678,7 +806,8 @@ async function loginUser(payload) {
   var token = signSessionToken({
     idKaryawan: user.idKaryawan,
     username: user.username,
-    peran: user.peran
+    peran: user.peran,
+    aksesLevel: user.aksesLevel
   });
 
   var homeData = await buildHomePayload(user);
@@ -864,7 +993,7 @@ async function getAttendanceLogs(token, params) {
   var limit = parseInt(p.limit, 10) || 15;
   var offset = parseInt(p.offset, 10) || 0;
 
-  var isPrivileged = (user.peran === 'Admin' || user.peran === 'Atasan');
+  var isPrivileged = (user.aksesLevel === 'Admin' || user.aksesLevel === 'Atasan');
   var query = {
     select: '*',
     order: 'waktu_masuk.desc',
@@ -944,31 +1073,34 @@ async function getEmployees(token, params) {
   var allRows = results[0].rows;
   var shiftInfo = results[1];
 
-  var nameMap = {};
+  var empLookup = buildEmployeeLookup(allRows);
   var supervisorOptions = [];
   for (var n = 0; n < allRows.length; n++) {
-    nameMap[allRows[n].id_karyawan] = allRows[n].nama_lengkap;
     if (allRows[n].status_akun === 'Aktif') {
+      var rInfo = parseRoleAndAccess(allRows[n].peran, allRows[n].akses_level);
       supervisorOptions.push({
         idKaryawan: allRows[n].id_karyawan,
+        username: allRows[n].username,
         namaLengkap: allRows[n].nama_lengkap,
-        peran: allRows[n].peran
+        peran: rInfo.peran,
+        aksesLevel: rInfo.aksesLevel
       });
     }
   }
   supervisorOptions.sort(function(a, b) {
-    var rank = function(p) { return p === 'Atasan' ? 0 : (p === 'Admin' ? 1 : 2); };
-    return rank(a.peran) - rank(b.peran);
+    var rank = function(lvl) { return lvl === 'Atasan' ? 0 : (lvl === 'Admin' ? 1 : 2); };
+    return rank(a.aksesLevel) - rank(b.aksesLevel);
   });
 
   var searchLow = search.toLowerCase();
   var matched = [];
   for (var i = 0; i < allRows.length; i++) {
     var r = allRows[i];
-    if (peranFilter && peranFilter !== 'ALL' && r.peran !== peranFilter) continue;
+    var roleInfo = parseRoleAndAccess(r.peran, r.akses_level);
+    if (peranFilter && peranFilter !== 'ALL' && roleInfo.aksesLevel !== peranFilter && roleInfo.peran !== peranFilter) continue;
     if (statusFilter && statusFilter !== 'ALL' && r.status_akun !== statusFilter) continue;
     if (searchLow) {
-      var hay = (r.nama_lengkap + ' ' + r.username + ' ' + (r.jabatan || '') + ' ' + (r.departemen || '')).toLowerCase();
+      var hay = (r.nama_lengkap + ' ' + r.username + ' ' + roleInfo.peran + ' ' + (r.jabatan || '') + ' ' + (r.departemen || '')).toLowerCase();
       if (hay.indexOf(searchLow) === -1) continue;
     }
     var sh = shiftInfo.map[r.id_shift];
@@ -976,14 +1108,15 @@ async function getEmployees(token, params) {
       idKaryawan: r.id_karyawan,
       username: r.username,
       namaLengkap: r.nama_lengkap,
-      peran: r.peran,
+      peran: roleInfo.peran,
+      aksesLevel: roleInfo.aksesLevel,
       jabatan: r.jabatan || '',
       departemen: r.departemen || '',
       idAtasan: r.id_atasan || '',
-      namaAtasan: nameMap[r.id_atasan] || '-',
+      namaAtasan: empLookup.resolveDisplayName(r.id_atasan),
       idShift: r.id_shift || '',
       namaShift: sh ? sh.namaShift : '-',
-      gajiTetap: user.peran === 'Admin' ? parseNumeric(r.gaji_bulanan_tetap) : 0,
+      gajiTetap: user.aksesLevel === 'Admin' ? parseNumeric(r.gaji_bulanan_tetap) : 0,
       fotoProfilUrl: r.foto_profil_url || '',
       statusAkun: r.status_akun,
       tanggalDibuat: r.tanggal_dibuat
@@ -1000,16 +1133,18 @@ async function getEmployees(token, params) {
 
 async function saveEmployee(token, payload) {
   var admin = await getSessionUser(token);
-  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengelola akun karyawan.');
+  if (admin.aksesLevel !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengelola akun karyawan.');
 
   var idKaryawan = String(payload.idKaryawan || '').trim();
   var username = String(payload.username || '').trim().toLowerCase();
   var password = String(payload.password || '');
   var namaLengkap = String(payload.namaLengkap || '').trim();
-  var peran = String(payload.peran || 'Karyawan').trim();
+  var peranInput = String(payload.peran || 'Karyawan').trim() || 'Karyawan';
+  var aksesLevel = normalizeAccessLevel(payload.aksesLevel, peranInput);
+  var cleanPeran = parseRoleAndAccess(peranInput, aksesLevel).peran;
   var jabatan = String(payload.jabatan || '').trim();
   var departemen = String(payload.departemen || '').trim();
-  var idAtasan = String(payload.idAtasan || '').trim();
+  var rawAtasan = String(payload.idAtasan || '').trim();
   var idShift = String(payload.idShift || '').trim();
   var gajiTetap = parseNumeric(payload.gajiTetap);
   var statusAkun = String(payload.statusAkun || 'Aktif').trim();
@@ -1017,13 +1152,26 @@ async function saveEmployee(token, payload) {
   if (!username || !namaLengkap) throw new Error('Username dan Nama Lengkap wajib diisi.');
   if (!idKaryawan && password.length < 4) throw new Error('Password minimal 4 karakter untuk akun baru.');
 
-  var office = await getOfficeConfig();
-  var dupCheck = await sbSelect('data_karyawan', { username: 'ilike.' + username, select: 'id_karyawan,username' });
-  for (var i = 0; i < dupCheck.rows.length; i++) {
-    if (dupCheck.rows[i].id_karyawan !== idKaryawan && String(dupCheck.rows[i].username).toLowerCase() === username) {
+  var results = await Promise.all([
+    getOfficeConfig(),
+    sbSelect('data_karyawan', { select: '*', order: 'id_karyawan.asc' })
+  ]);
+  var office = results[0];
+  var allEmpRows = results[1].rows || [];
+  var empLookup = buildEmployeeLookup(allEmpRows);
+  var hasAksesCol = allEmpRows.length > 0 && Object.prototype.hasOwnProperty.call(allEmpRows[0], 'akses_level');
+
+  for (var i = 0; i < allEmpRows.length; i++) {
+    if (allEmpRows[i].id_karyawan !== idKaryawan && String(allEmpRows[i].username).toLowerCase() === username) {
       throw new Error('Username "' + username + '" sudah dipakai oleh akun lain.');
     }
   }
+
+  var resolvedSup = empLookup.resolveEmp(rawAtasan);
+  var idAtasan = resolvedSup ? resolvedSup.id_karyawan : rawAtasan;
+  if (idKaryawan && idAtasan === idKaryawan) idAtasan = '';
+
+  var dbPeran = (!hasAksesCol && cleanPeran !== aksesLevel) ? (cleanPeran + ' [' + aksesLevel + ']') : cleanPeran;
 
   var fotoUrl = '';
   if (payload.fotoBase64) {
@@ -1033,12 +1181,12 @@ async function saveEmployee(token, payload) {
 
   if (!idKaryawan) {
     var newId = await generateNextId('data_karyawan', 'id_karyawan', 'EMP');
-    await sbInsert('data_karyawan', {
+    var insertBody = {
       id_karyawan: newId,
       username: username,
       password_hash: hashPasswordSha256(password),
       nama_lengkap: namaLengkap,
-      peran: peran,
+      peran: dbPeran,
       jabatan: jabatan,
       departemen: departemen,
       id_atasan: idAtasan,
@@ -1047,13 +1195,15 @@ async function saveEmployee(token, payload) {
       foto_profil_url: fotoUrl,
       status_akun: statusAkun,
       tanggal_dibuat: formatNowJakarta('yyyy-MM-dd HH:mm:ss')
-    });
+    };
+    if (hasAksesCol) insertBody.akses_level = aksesLevel;
+    await sbInsert('data_karyawan', insertBody);
     idKaryawan = newId;
   } else {
     var updateBody = {
       username: username,
       nama_lengkap: namaLengkap,
-      peran: peran,
+      peran: dbPeran,
       jabatan: jabatan,
       departemen: departemen,
       id_atasan: idAtasan,
@@ -1061,6 +1211,7 @@ async function saveEmployee(token, payload) {
       gaji_bulanan_tetap: gajiTetap,
       status_akun: statusAkun
     };
+    if (hasAksesCol) updateBody.akses_level = aksesLevel;
     if (password) updateBody.password_hash = hashPasswordSha256(password);
     if (fotoUrl) updateBody.foto_profil_url = fotoUrl;
     await sbUpdate('data_karyawan', { id_karyawan: 'eq.' + idKaryawan }, updateBody);
@@ -1093,7 +1244,7 @@ async function getShifts(token) {
 
 async function saveShift(token, payload) {
   var admin = await getSessionUser(token);
-  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengatur shift.');
+  if (admin.aksesLevel !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengatur shift.');
 
   var idShift = String(payload.idShift || '').trim();
   var namaShift = String(payload.namaShift || '').trim();
@@ -1132,7 +1283,7 @@ async function saveShift(token, payload) {
 
 async function deleteShift(token, payload) {
   var admin = await getSessionUser(token);
-  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat menghapus shift.');
+  if (admin.aksesLevel !== 'Admin') throw new Error('Hanya Admin HR yang dapat menghapus shift.');
 
   var idShift = typeof payload === 'string' ? payload.trim() : String((payload && payload.idShift) || '').trim();
   if (!idShift) throw new Error('ID Shift wajib diisi.');
@@ -1154,7 +1305,7 @@ async function deleteShift(token, payload) {
 
 async function saveOfficeSettings(token, payload) {
   var admin = await getSessionUser(token);
-  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengubah pengaturan kantor.');
+  if (admin.aksesLevel !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengubah pengaturan kantor.');
 
   var current = await getOfficeConfig();
   var logoUrl = payload.resetLogo ? '' : String(payload.logoKopUrl || current.logoKopUrl || '').trim();
@@ -1198,17 +1349,14 @@ async function getLeaves(token, params) {
   var query = {
     select: '*',
     order: 'tanggal_pengajuan.desc',
-    limit: limit,
-    offset: offset
+    limit: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 200 : limit,
+    offset: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 0 : offset
   };
 
   if (scope === 'mine') {
     query.id_karyawan = 'eq.' + user.idKaryawan;
   } else if (scope === 'approval') {
-    if (user.peran === 'Karyawan') return { items: [], total: 0 };
-    if (user.peran === 'Atasan') {
-      query.id_atasan = 'eq.' + user.idKaryawan;
-    }
+    if (user.aksesLevel === 'Karyawan') return { items: [], total: 0 };
   }
 
   if (statusFilter !== 'ALL') query.status_approval = 'eq.' + statusFilter;
@@ -1219,27 +1367,31 @@ async function getLeaves(token, params) {
 
   var results = await Promise.all([
     sbSelect('pengajuan_cuti', query, true),
-    sbSelect('data_karyawan', { select: 'id_karyawan,nama_lengkap' })
+    sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' })
   ]);
   var res = results[0];
-  var nameMap = {};
-  for (var n = 0; n < results[1].rows.length; n++) {
-    nameMap[results[1].rows[n].id_karyawan] = results[1].rows[n].nama_lengkap;
-  }
+  var empLookup = buildEmployeeLookup(results[1].rows);
 
-  var items = res.rows.map(function(r) {
+  var mapped = res.rows.map(function(r) {
     var obj = mapLeave(r);
-    obj.namaAtasan = obj.idAtasan ? (nameMap[obj.idAtasan] || '-') : 'Belum ditentukan (Admin)';
-    obj.canApprove = (user.peran === 'Atasan' && obj.idAtasan === user.idKaryawan) ||
-      (user.peran === 'Admin' && (obj.idAtasan === user.idKaryawan || !obj.idAtasan));
+    var reqEmp = empLookup.resolveEmp(obj.idKaryawan);
+    var effectiveAtasanRef = getEffectiveSupervisorRef(reqEmp, r.id_atasan);
+    obj.idAtasan = effectiveAtasanRef;
+    obj.namaAtasan = effectiveAtasanRef ? empLookup.resolveDisplayName(effectiveAtasanRef) : 'Belum ditentukan (Admin)';
+    obj.canApprove = isSupervisorMatch(user, reqEmp, r.id_atasan, empLookup);
     return obj;
   });
-  return { items: items, total: res.total };
+
+  if (scope === 'approval' && user.aksesLevel === 'Atasan') {
+    var directOnly = mapped.filter(function(item) { return item.canApprove; });
+    return { items: directOnly.slice(offset, offset + limit), total: directOnly.length };
+  }
+  return { items: mapped, total: res.total };
 }
 
 async function submitLeave(token, payload) {
   var user = await getSessionUser(token);
-  if (user.peran === 'Admin') {
+  if (user.aksesLevel === 'Admin') {
     throw new Error('Admin HR tidak perlu mengajukan cuti/izin/sakit pribadi.');
   }
   var jenis = String(payload.jenis || 'Cuti').trim();
@@ -1290,19 +1442,24 @@ async function submitLeave(token, payload) {
 
 async function processLeaveApproval(token, payload) {
   var approver = await getSessionUser(token);
-  if (approver.peran === 'Karyawan') throw new Error('Hanya Atasan atau Admin yang dapat menyetujui pengajuan.');
+  if (approver.aksesLevel === 'Karyawan') throw new Error('Hanya Atasan atau Admin yang dapat menyetujui pengajuan.');
 
   var idPengajuan = String(payload.idPengajuan || '').trim();
   var statusBaru = String(payload.statusApproval || '').trim();
   var catatan = String(payload.catatanAtasan || '').trim();
   if (statusBaru !== 'Disetujui' && statusBaru !== 'Ditolak') throw new Error('Status persetujuan tidak valid.');
 
-  var existing = await sbSelect('pengajuan_cuti', { id_pengajuan: 'eq.' + idPengajuan, select: '*' });
+  var results = await Promise.all([
+    sbSelect('pengajuan_cuti', { id_pengajuan: 'eq.' + idPengajuan, select: '*' }),
+    sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' })
+  ]);
+  var existing = results[0];
   if (existing.rows.length === 0) throw new Error('Data pengajuan cuti tidak ditemukan.');
   var target = existing.rows[0];
+  var empLookup = buildEmployeeLookup(results[1].rows);
+  var reqEmp = empLookup.resolveEmp(target.id_karyawan);
 
-  var allowed = (target.id_atasan === approver.idKaryawan) || (approver.peran === 'Admin' && !target.id_atasan);
-  if (!allowed) {
+  if (!isSupervisorMatch(approver, reqEmp, target.id_atasan, empLookup)) {
     throw new Error('Pengajuan ini wajib disetujui oleh atasan langsungnya terlebih dahulu.');
   }
 
@@ -1312,7 +1469,8 @@ async function processLeaveApproval(token, payload) {
     diproses_oleh: approver.namaLengkap
   });
 
-  return { ok: true, pendingApprovalsCount: await countPendingApprovals(approver) };
+  var counts = await countPendingApprovals(approver);
+  return { ok: true, pendingApprovals: counts, pendingApprovalsCount: counts.total };
 }
 
 async function getOvertimes(token, params) {
@@ -1326,44 +1484,44 @@ async function getOvertimes(token, params) {
   var query = {
     select: '*',
     order: 'tanggal_pengajuan.desc',
-    limit: limit,
-    offset: offset
+    limit: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 200 : limit,
+    offset: (scope === 'approval' && user.aksesLevel === 'Atasan') ? 0 : offset
   };
 
   if (scope === 'mine') {
     query.id_karyawan = 'eq.' + user.idKaryawan;
   } else if (scope === 'approval') {
-    if (user.peran === 'Karyawan') return { items: [], total: 0 };
-    if (user.peran === 'Atasan') {
-      query.id_atasan = 'eq.' + user.idKaryawan;
-    }
+    if (user.aksesLevel === 'Karyawan') return { items: [], total: 0 };
   }
   if (statusFilter !== 'ALL') query.status_approval = 'eq.' + statusFilter;
 
   var results = await Promise.all([
     sbSelect('pengajuan_lembur', query, true),
-    sbSelect('data_karyawan', { select: 'id_karyawan,nama_lengkap' })
+    sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' })
   ]);
   var res = results[0];
-  var nameMap = {};
-  for (var n = 0; n < results[1].rows.length; n++) {
-    nameMap[results[1].rows[n].id_karyawan] = results[1].rows[n].nama_lengkap;
-  }
+  var empLookup = buildEmployeeLookup(results[1].rows);
 
-  var items = res.rows.map(function(r) {
+  var mapped = res.rows.map(function(r) {
     var obj = mapOvertime(r);
-    obj.idAtasan = r.id_atasan || '';
-    obj.namaAtasan = obj.idAtasan ? (nameMap[obj.idAtasan] || '-') : 'Belum ditentukan (Admin)';
-    obj.canApprove = (user.peran === 'Atasan' && obj.idAtasan === user.idKaryawan) ||
-      (user.peran === 'Admin' && (obj.idAtasan === user.idKaryawan || !obj.idAtasan));
+    var reqEmp = empLookup.resolveEmp(obj.idKaryawan);
+    var effectiveAtasanRef = getEffectiveSupervisorRef(reqEmp, r.id_atasan);
+    obj.idAtasan = effectiveAtasanRef;
+    obj.namaAtasan = effectiveAtasanRef ? empLookup.resolveDisplayName(effectiveAtasanRef) : 'Belum ditentukan (Admin)';
+    obj.canApprove = isSupervisorMatch(user, reqEmp, r.id_atasan, empLookup);
     return obj;
   });
-  return { items: items, total: res.total };
+
+  if (scope === 'approval' && user.aksesLevel === 'Atasan') {
+    var directOnly = mapped.filter(function(item) { return item.canApprove; });
+    return { items: directOnly.slice(offset, offset + limit), total: directOnly.length };
+  }
+  return { items: mapped, total: res.total };
 }
 
 async function submitOvertime(token, payload) {
   var user = await getSessionUser(token);
-  if (user.peran === 'Admin') {
+  if (user.aksesLevel === 'Admin') {
     throw new Error('Admin HR tidak perlu mengajukan lembur pribadi.');
   }
   var tanggal = String(payload.tanggalLembur || '').trim();
@@ -1401,18 +1559,23 @@ async function submitOvertime(token, payload) {
 
 async function processOvertimeApproval(token, payload) {
   var approver = await getSessionUser(token);
-  if (approver.peran === 'Karyawan') throw new Error('Akses ditolak.');
+  if (approver.aksesLevel === 'Karyawan') throw new Error('Akses ditolak.');
 
   var idLembur = String(payload.idLembur || '').trim();
   var statusBaru = String(payload.statusApproval || '').trim();
   var catatan = String(payload.catatanAtasan || '').trim();
 
-  var existing = await sbSelect('pengajuan_lembur', { id_lembur: 'eq.' + idLembur, select: '*' });
+  var results = await Promise.all([
+    sbSelect('pengajuan_lembur', { id_lembur: 'eq.' + idLembur, select: '*' }),
+    sbSelect('data_karyawan', { select: 'id_karyawan,username,nama_lengkap,id_atasan' })
+  ]);
+  var existing = results[0];
   if (existing.rows.length === 0) throw new Error('Pengajuan lembur tidak ditemukan.');
   var target = existing.rows[0];
+  var empLookup = buildEmployeeLookup(results[1].rows);
+  var reqEmp = empLookup.resolveEmp(target.id_karyawan);
 
-  var allowed = (target.id_atasan === approver.idKaryawan) || (approver.peran === 'Admin' && !target.id_atasan);
-  if (!allowed) {
+  if (!isSupervisorMatch(approver, reqEmp, target.id_atasan, empLookup)) {
     throw new Error('Pengajuan lembur ini wajib disetujui oleh atasan langsungnya terlebih dahulu.');
   }
 
@@ -1421,7 +1584,8 @@ async function processOvertimeApproval(token, payload) {
     catatan_atasan: catatan || '-'
   });
 
-  return { ok: true, pendingApprovalsCount: await countPendingApprovals(approver) };
+  var counts = await countPendingApprovals(approver);
+  return { ok: true, pendingApprovals: counts, pendingApprovalsCount: counts.total };
 }
 
 async function getPayrollList(token, params) {
@@ -1431,10 +1595,10 @@ async function getPayrollList(token, params) {
   var search = String(p.search || '').trim().toLowerCase();
 
   var empQuery = { select: '*', order: 'id_karyawan.asc' };
-  if (user.peran !== 'Admin') empQuery.id_karyawan = 'eq.' + user.idKaryawan;
+  if (user.aksesLevel !== 'Admin') empQuery.id_karyawan = 'eq.' + user.idKaryawan;
 
   var gajiQuery = { periode_bulan: 'eq.' + periode, select: '*' };
-  if (user.peran !== 'Admin') gajiQuery.id_karyawan = 'eq.' + user.idKaryawan;
+  if (user.aksesLevel !== 'Admin') gajiQuery.id_karyawan = 'eq.' + user.idKaryawan;
 
   var results = await Promise.all([
     getOfficeConfig(),
@@ -1502,7 +1666,7 @@ async function getPayrollList(token, params) {
 
 async function saveSalarySlip(token, payload) {
   var admin = await getSessionUser(token);
-  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengatur gaji karyawan.');
+  if (admin.aksesLevel !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengatur gaji karyawan.');
 
   var periode = String(payload.periodeBulan || '').trim();
   var idKaryawan = String(payload.idKaryawan || '').trim();
@@ -1576,7 +1740,7 @@ async function getAnnouncements(token) {
 
 async function saveAnnouncement(token, payload) {
   var admin = await getSessionUser(token);
-  if (admin.peran !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengelola pengumuman.');
+  if (admin.aksesLevel !== 'Admin') throw new Error('Hanya Admin HR yang dapat mengelola pengumuman.');
 
   var idInfo = String(payload.idInfo || '').trim();
   var judul = String(payload.judul || '').trim();

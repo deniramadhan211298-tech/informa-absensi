@@ -84,6 +84,10 @@
           <div class="sidebar-title">Informa</div>
           <div class="sidebar-sub" id="sidebarRoleLabel">Workspace</div>
         </div>
+        <button type="button" id="sidebarNotifBtn" class="notif-bell-btn manager-only hidden" onclick="openNotifModal()" title="Notifikasi Pengajuan Menunggu ACC" aria-label="Notifikasi">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="sidebarTopNotifBadge" class="notif-dot-badge hidden">0</span>
+        </button>
       </div>
 
       <nav class="sidebar-nav" id="sidebarNav">
@@ -102,11 +106,12 @@
         <button type="button" class="nav-item" data-view="leaves" onclick="navigateTo('leaves')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           <span>Cuti / Izin / Sakit</span>
-          <span class="badge-pill hidden" id="sidebarPendingBadge">0</span>
+          <span class="badge-pill hidden" id="sidebarLeaveBadge">0</span>
         </button>
         <button type="button" class="nav-item" data-view="overtimes" onclick="navigateTo('overtimes')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           <span>Lembur (Overtime)</span>
+          <span class="badge-pill hidden" id="sidebarOvertimeBadge">0</span>
         </button>
         <button type="button" class="nav-item" data-view="payroll" onclick="navigateTo('payroll')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
@@ -145,6 +150,10 @@
           </div>
         </div>
         <div class="sub-header-actions">
+          <button type="button" id="subNotifBtn" class="btn-icon-ghost notif-bell-btn manager-only hidden" onclick="openNotifModal()" title="Notifikasi Pengajuan">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span id="subTopNotifBadge" class="notif-dot-badge hidden">0</span>
+          </button>
           <button type="button" class="btn-icon-ghost" onclick="forceRefreshCurrentView()" title="Sinkronkan Data">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
@@ -175,6 +184,10 @@
               </div>
             </div>
             <div class="greeting-actions">
+              <button type="button" id="homeNotifBtn" class="btn-icon-soft notif-bell-btn manager-only hidden" onclick="openNotifModal()" title="Notifikasi Pengajuan">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <span id="homeTopNotifBadge" class="notif-dot-badge hidden">0</span>
+              </button>
               <button type="button" class="btn-icon-soft" onclick="forceRefreshCurrentView()" title="Refresh Data">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
               </button>
@@ -732,18 +745,23 @@
         </div>
         <div class="form-row-2">
           <div class="field-group">
-            <label for="empPeran">Peran Sistem</label>
-            <select id="empPeran">
-              <option value="Karyawan">Karyawan</option>
-              <option value="Atasan">Atasan / Supervisor</option>
-              <option value="Admin">Admin HR</option>
-            </select>
+            <label for="empPeran">Peran Sistem (Bisa Ketik Custom)</label>
+            <input type="text" id="empPeran" list="empPeranList" placeholder="Contoh: Karyawan / Kepala Toko / HRD" oninput="syncSuggestedAccessLevel()" required>
+            <datalist id="empPeranList">
+              <option value="Karyawan"></option>
+              <option value="Atasan"></option>
+              <option value="Supervisor"></option>
+              <option value="Kepala Cabang"></option>
+              <option value="Admin"></option>
+              <option value="Admin HR"></option>
+            </datalist>
           </div>
           <div class="field-group">
-            <label for="empStatus">Status Akun</label>
-            <select id="empStatus">
-              <option value="Aktif">Aktif</option>
-              <option value="Nonaktif">Nonaktif</option>
+            <label for="empAksesLevel">Hak Akses Aplikasi</label>
+            <select id="empAksesLevel">
+              <option value="Karyawan">Karyawan (Absen &amp; Ajukan)</option>
+              <option value="Atasan">Atasan (Bisa ACC Bawahan)</option>
+              <option value="Admin">Admin HR (Kontrol Penuh)</option>
             </select>
           </div>
         </div>
@@ -759,17 +777,27 @@
         </div>
         <div class="form-row-2">
           <div class="field-group">
-            <label for="empAtasan">Atasan Langsung</label>
-            <select id="empAtasan"></select>
+            <label for="empAtasan">Atasan Langsung (Pilih / Ketik Custom)</label>
+            <input type="text" id="empAtasan" list="empAtasanList" placeholder="Ketik nama/ID atasan atau kosongkan">
+            <datalist id="empAtasanList"></datalist>
           </div>
           <div class="field-group">
             <label for="empShift">Jadwal Shift</label>
             <select id="empShift"></select>
           </div>
         </div>
-        <div class="field-group">
-          <label for="empGaji">Gaji Pokok Bulanan (Rp)</label>
-          <input type="number" id="empGaji" min="0" step="50000" value="5000000">
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="empStatus">Status Akun</label>
+            <select id="empStatus">
+              <option value="Aktif">Aktif</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="empGaji">Gaji Pokok Bulanan (Rp)</label>
+            <input type="number" id="empGaji" min="0" step="50000" value="5000000">
+          </div>
         </div>
         <button type="submit" id="btnSaveEmployee" class="btn-primary-red btn-block">Simpan Akun Karyawan</button>
       </form>
@@ -1010,6 +1038,20 @@
         </div>
         <button type="button" id="btnSaveMyProfile" class="btn-primary-red btn-block hidden" onclick="saveMyProfilePhoto()">Simpan Foto Profil</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL NOTIFIKASI PERSETUJUAN ATASAN/ADMIN -->
+  <div id="notifModal" class="modal-overlay hidden">
+    <div class="modal-sheet sm">
+      <div class="modal-header">
+        <div>
+          <h3>Notifikasi Persetujuan</h3>
+          <p class="muted-text">Pengajuan bawahan yang menunggu ACC Anda</p>
+        </div>
+        <button type="button" class="btn-icon-ghost" onclick="closeModal('notifModal')">✕</button>
+      </div>
+      <div id="notifModalBody" class="form-stack"></div>
     </div>
   </div>
 

@@ -14,6 +14,7 @@
     workTimer: null,
     teamList: [],
     teamCounts: { hadir: 0, bekerja: 0, cuti: 0, belumMasuk: 0, total: 0 },
+    pendingApprovals: { cuti: 0, lembur: 0, total: 0, items: [] },
     pendingApprovalsCount: 0,
     currentView: 'home',
     currentGps: null,
@@ -311,7 +312,7 @@
     APP.announcements = data.announcements || [];
     APP.teamList = data.teamList || [];
     APP.teamCounts = data.teamCounts || { hadir: 0, bekerja: 0, cuti: 0, belumMasuk: 0, total: 0 };
-    APP.pendingApprovalsCount = data.pendingApprovalsCount || 0;
+    setPendingApprovalsState(data.pendingApprovals || data.pendingApprovalsCount || 0);
 
     applyBrandLogo(data.office ? data.office.logoKopUrl : '');
     renderRoleVisibility();
@@ -353,10 +354,68 @@
     }
   }
 
+  function inferAccessLevelFromRoleText(roleText) {
+    var p = String(roleText || '').trim().toLowerCase();
+    if (!p) return 'Karyawan';
+    if (p.indexOf('admin') !== -1) return 'Admin';
+    if (p.indexOf('atasan') !== -1 || p.indexOf('supervisor') !== -1 || p.indexOf('boss') !== -1 || p.indexOf('kepala') !== -1 || p.indexOf('manager') !== -1) {
+      return 'Atasan';
+    }
+    return 'Karyawan';
+  }
+
+  function getUserAccessLevel(u) {
+    var target = u || APP.user;
+    if (!target) return 'Karyawan';
+    if (target.aksesLevel === 'Admin' || target.aksesLevel === 'Atasan' || target.aksesLevel === 'Karyawan') {
+      return target.aksesLevel;
+    }
+    return inferAccessLevelFromRoleText(target.peran);
+  }
+
+  function isCurrentAdmin() {
+    return getUserAccessLevel(APP.user) === 'Admin';
+  }
+
+  function isCurrentManager() {
+    var lvl = getUserAccessLevel(APP.user);
+    return lvl === 'Admin' || lvl === 'Atasan';
+  }
+
+  function setPendingApprovalsState(raw) {
+    if (raw && typeof raw === 'object') {
+      var c = parseInt(raw.cuti, 10) || 0;
+      var l = parseInt(raw.lembur, 10) || 0;
+      var t = (typeof raw.total === 'number') ? raw.total : (c + l);
+      APP.pendingApprovals = {
+        cuti: c,
+        lembur: l,
+        total: t,
+        items: Array.isArray(raw.items) ? raw.items : []
+      };
+      APP.pendingApprovalsCount = t;
+    } else {
+      var n = parseInt(raw, 10) || 0;
+      APP.pendingApprovals = { cuti: n, lembur: 0, total: n, items: [] };
+      APP.pendingApprovalsCount = n;
+    }
+  }
+
+  function toggleBadgeCount(elId, show, countVal) {
+    var el = document.getElementById(elId);
+    if (!el) return;
+    if (show && countVal > 0) {
+      el.textContent = countVal;
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  }
+
   function renderRoleVisibility() {
     var role = APP.user ? APP.user.peran : 'Karyawan';
-    var isAdmin = (role === 'Admin');
-    var isManager = (role === 'Admin' || role === 'Atasan');
+    var isAdmin = isCurrentAdmin();
+    var isManager = isCurrentManager();
 
     var adminEls = document.querySelectorAll('.admin-only');
     for (var i = 0; i < adminEls.length; i++) {
@@ -386,28 +445,80 @@
     document.getElementById('sidebarUserName').textContent = APP.user.namaLengkap;
     document.getElementById('sidebarUserJob').textContent = APP.user.jabatan || role;
 
-    // Badge approval di sidebar & home
-    var sbBadge = document.getElementById('sidebarPendingBadge');
-    var hmBadge = document.getElementById('homePendingBadge');
-    if (isManager && APP.pendingApprovalsCount > 0) {
-      sbBadge.textContent = APP.pendingApprovalsCount;
-      sbBadge.classList.remove('hidden');
-      hmBadge.textContent = APP.pendingApprovalsCount;
-      hmBadge.classList.remove('hidden');
-    } else {
-      sbBadge.classList.add('hidden');
-      hmBadge.classList.add('hidden');
-    }
+    // Notif lonceng atas (total) + badge terpisah untuk Cuti dan Lembur di sidebar
+    var pa = APP.pendingApprovals || { cuti: 0, lembur: 0, total: 0 };
+    toggleBadgeCount('sidebarTopNotifBadge', isManager, pa.total);
+    toggleBadgeCount('subTopNotifBadge', isManager, pa.total);
+    toggleBadgeCount('homeTopNotifBadge', isManager, pa.total);
+    toggleBadgeCount('sidebarLeaveBadge', isManager, pa.cuti);
+    toggleBadgeCount('sidebarOvertimeBadge', isManager, pa.lembur);
+    toggleBadgeCount('homePendingBadge', isManager, pa.total);
 
     // Tile ke-7: Approval untuk Atasan/Admin, Lokasi Kantor info untuk Karyawan
     document.getElementById('tileSevenLabel').textContent = isManager ? 'Approval' : 'Rekap PDF';
   }
 
-  function handleTileSevenClick() {
-    var isManager = APP.user && (APP.user.peran === 'Admin' || APP.user.peran === 'Atasan');
-    if (isManager) {
+  function openNotifModal() {
+    var pa = APP.pendingApprovals || { cuti: 0, lembur: 0, total: 0, items: [] };
+    var body = document.getElementById('notifModalBody');
+    var html = '' +
+      '<div class="notif-summary-row">' +
+        '<div><div class="cell-title">Cuti / Izin / Sakit</div><div class="cell-sub">Menunggu ACC Anda</div></div>' +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+          '<span class="badge-pill ' + (pa.cuti > 0 ? 'amber' : 'neutral') + '">' + pa.cuti + '</span>' +
+          '<button type="button" class="btn-secondary btn-sm" onclick="jumpFromNotif(\'leave\')">Buka</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="notif-summary-row">' +
+        '<div><div class="cell-title">Lembur (Overtime)</div><div class="cell-sub">Menunggu ACC Anda</div></div>' +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+          '<span class="badge-pill ' + (pa.lembur > 0 ? 'amber' : 'neutral') + '">' + pa.lembur + '</span>' +
+          '<button type="button" class="btn-secondary btn-sm" onclick="jumpFromNotif(\'overtime\')">Buka</button>' +
+        '</div>' +
+      '</div>';
+
+    if (pa.items && pa.items.length > 0) {
+      html += '<div class="cell-sub" style="margin-top:6px;font-weight:700;">Antrean Pengajuan Terbaru:</div>';
+      for (var i = 0; i < pa.items.length; i++) {
+        var it = pa.items[i];
+        var tLabel = (it.type === 'overtime') ? 'overtime' : 'leave';
+        html += '<button type="button" class="notif-item-btn" data-type="' + tLabel + '" onclick="jumpFromNotif(this.getAttribute(\'data-type\'))">' +
+          '<div><div class="cell-title">' + escHtml(it.namaKaryawan) + '</div>' +
+          '<div class="cell-sub">' + escHtml(it.label) + '</div></div>' +
+          '<span class="badge-pill amber">ACC &rsaquo;</span>' +
+        '</button>';
+      }
+    } else if (pa.total === 0) {
+      html += '<div class="muted-text text-center" style="padding:12px;">Semua pengajuan bawahan sudah diproses.</div>';
+    }
+
+    body.innerHTML = html;
+    document.getElementById('notifModal').classList.remove('hidden');
+  }
+
+  function jumpFromNotif(type) {
+    closeModal('notifModal');
+    if (type === 'overtime') {
+      APP.overtimeScope = 'approval';
+      navigateTo('overtimes');
+    } else {
       APP.leaveScope = 'approval';
       navigateTo('leaves');
+    }
+  }
+
+  function handleTileSevenClick() {
+    if (isCurrentManager()) {
+      var pa = APP.pendingApprovals || { cuti: 0, lembur: 0, total: 0 };
+      if (pa.lembur > 0 && pa.cuti === 0) {
+        APP.overtimeScope = 'approval';
+        navigateTo('overtimes');
+      } else if (pa.cuti > 0 && pa.lembur > 0) {
+        openNotifModal();
+      } else {
+        APP.leaveScope = 'approval';
+        navigateTo('leaves');
+      }
     } else {
       navigateTo('logs');
     }
@@ -450,7 +561,7 @@
 
     // Ringkasan cepat untuk Atasan & Admin
     var metricsEl = document.getElementById('homeManagerMetrics');
-    if (u.peran === 'Admin' || u.peran === 'Atasan') {
+    if (isCurrentManager()) {
       metricsEl.classList.remove('hidden');
       document.getElementById('metricHadirCount').textContent = APP.teamCounts.hadir;
       document.getElementById('metricCutiCount').textContent = APP.teamCounts.cuti;
@@ -538,7 +649,7 @@
   function renderHomeAvatarStrip() {
     var container = document.getElementById('homeAvatarStrip');
     var list = APP.teamList || [];
-    var isManager = APP.user && (APP.user.peran === 'Admin' || APP.user.peran === 'Atasan');
+    var isManager = isCurrentManager();
     document.getElementById('homeReportsTitle').textContent = isManager ? 'Tim & Bawahan Hari Ini' : 'Status Rekan Kerja Hari Ini';
 
     if (list.length === 0) {
@@ -638,10 +749,10 @@
     if (viewName === 'team') loadTeamView(false);
     else if (viewName === 'logs') loadAttendanceLogs(false);
     else if (viewName === 'leaves') {
-      if (APP.user && APP.user.peran === 'Admin') switchLeaveScope('approval');
+      if (isCurrentAdmin()) switchLeaveScope('approval');
       else switchLeaveScope(APP.leaveScope || 'mine');
     } else if (viewName === 'overtimes') {
-      if (APP.user && APP.user.peran === 'Admin') switchOvertimeScope('approval');
+      if (isCurrentAdmin()) switchOvertimeScope('approval');
       else switchOvertimeScope(APP.overtimeScope || 'mine');
     } else if (viewName === 'payroll') loadPayroll(false);
     else if (viewName === 'office') loadOfficeAdminView(false);
@@ -666,8 +777,9 @@
   }
 
   function openMoreDrawer() {
-    var isAdmin = APP.user && APP.user.peran === 'Admin';
-    var isManager = APP.user && (APP.user.peran === 'Admin' || APP.user.peran === 'Atasan');
+    var isAdmin = isCurrentAdmin();
+    var isManager = isCurrentManager();
+    var pa = APP.pendingApprovals || { cuti: 0, lembur: 0, total: 0 };
     var items = [
       { label: 'Foto Profil Saya', action: 'profile' },
       { label: 'Daftar Karyawan & Status Masuk/Cuti', view: 'team' },
@@ -679,8 +791,8 @@
     }
     items.push({ label: 'Slip Gaji PDF Berkop Surat', view: 'payroll' });
     if (isManager) {
-      items.push({ label: (isAdmin ? 'Monitoring & ACC Cuti/Izin/Sakit (' : 'Persetujuan Cuti Bawahan (') + APP.pendingApprovalsCount + ')', action: 'approvalLeaves' });
-      items.push({ label: isAdmin ? 'Monitoring & ACC Lembur' : 'Persetujuan Lembur Bawahan', action: 'approvalOvertimes' });
+      items.push({ label: (isAdmin ? 'Monitoring & ACC Cuti/Izin/Sakit (' : 'Persetujuan Cuti Bawahan (') + pa.cuti + ')', action: 'approvalLeaves' });
+      items.push({ label: (isAdmin ? 'Monitoring & ACC Lembur (' : 'Persetujuan Lembur Bawahan (') + pa.lembur + ')', action: 'approvalOvertimes' });
     }
     if (isAdmin) {
       items.push({ label: 'Atur Lokasi Kantor (Leaflet.js), Shift & Kop', view: 'office' });
@@ -934,7 +1046,7 @@
       return;
     }
 
-    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    var isAdmin = isCurrentAdmin();
     var promises = [callServer('getTeamStatusToday', APP.token, {})];
     if (isAdmin) {
       promises.push(callServer('getEmployees', APP.token, { limit: 200, offset: 0 }));
@@ -969,7 +1081,7 @@
 
     var search = (document.getElementById('teamSearchInput').value || '').trim().toLowerCase();
     var statusF = document.getElementById('teamStatusFilter').value;
-    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    var isAdmin = isCurrentAdmin();
 
     // Buat peta detail karyawan untuk tombol edit admin
     var empById = {};
@@ -1034,16 +1146,26 @@
     tbody.innerHTML = html;
   }
 
+  var empAccessEditedManually = false;
+
+  function syncSuggestedAccessLevel() {
+    if (empAccessEditedManually) return;
+    var val = document.getElementById('empPeran').value;
+    var el = document.getElementById('empAksesLevel');
+    if (el) el.value = inferAccessLevelFromRoleText(val);
+  }
+
   function openEmployeeModal(empId) {
     var shifts = APP.employeesMeta.shifts || [];
     var sups = APP.employeesMeta.supervisors || [];
 
-    var supHtml = '<option value="">-- Tanpa Atasan --</option>';
+    var supHtml = '';
     for (var s = 0; s < sups.length; s++) {
       if (empId && sups[s].idKaryawan === empId) continue;
-      supHtml += '<option value="' + escHtml(sups[s].idKaryawan) + '">' + escHtml(sups[s].namaLengkap + ' (' + sups[s].peran + ')') + '</option>';
+      supHtml += '<option value="' + escHtml(sups[s].namaLengkap) + '" label="' + escHtml(sups[s].peran + ' • ' + sups[s].idKaryawan) + '"></option>';
     }
-    document.getElementById('empAtasan').innerHTML = supHtml;
+    var supListEl = document.getElementById('empAtasanList');
+    if (supListEl) supListEl.innerHTML = supHtml;
 
     var shHtml = '';
     for (var k = 0; k < shifts.length; k++) {
@@ -1065,25 +1187,36 @@
       }
     }
 
+    var aksesSel = document.getElementById('empAksesLevel');
+    if (aksesSel) {
+      aksesSel.onchange = function() { empAccessEditedManually = true; };
+    }
+
     var previewEl = document.getElementById('empPhotoPreview');
     if (found) {
+      empAccessEditedManually = true;
       document.getElementById('empModalTitle').textContent = 'Edit Akun: ' + found.namaLengkap;
       document.getElementById('empId').value = found.idKaryawan;
       document.getElementById('empUsername').value = found.username;
       document.getElementById('empPassword').value = '';
       document.getElementById('empNama').value = found.namaLengkap;
-      document.getElementById('empPeran').value = found.peran;
+      document.getElementById('empPeran').value = found.peran || 'Karyawan';
+      if (aksesSel) aksesSel.value = found.aksesLevel || inferAccessLevelFromRoleText(found.peran);
       document.getElementById('empStatus').value = found.statusAkun;
       document.getElementById('empJabatan').value = found.jabatan;
       document.getElementById('empDepartemen').value = found.departemen;
-      document.getElementById('empAtasan').value = found.idAtasan || '';
+      var atasanDisplay = (found.namaAtasan && found.namaAtasan !== '-') ? found.namaAtasan : (found.idAtasan || '');
+      document.getElementById('empAtasan').value = atasanDisplay;
       document.getElementById('empShift').value = found.idShift || '';
       document.getElementById('empGaji').value = found.gajiTetap || 0;
       if (previewEl) previewEl.outerHTML = renderAvatarHtml(found.fotoProfilUrl, found.namaLengkap, 'lg').replace('class="', 'id="empPhotoPreview" class="');
     } else {
+      empAccessEditedManually = false;
       document.getElementById('empModalTitle').textContent = 'Tambah Akun Karyawan Baru';
       document.getElementById('employeeForm').reset();
       document.getElementById('empId').value = '';
+      document.getElementById('empPeran').value = 'Karyawan';
+      if (aksesSel) aksesSel.value = 'Karyawan';
       document.getElementById('empGaji').value = 5000000;
       if (previewEl) previewEl.outerHTML = renderAvatarHtml('', 'Baru', 'lg').replace('class="', 'id="empPhotoPreview" class="');
     }
@@ -1110,11 +1243,12 @@
       username: document.getElementById('empUsername').value.trim(),
       password: document.getElementById('empPassword').value,
       namaLengkap: document.getElementById('empNama').value.trim(),
-      peran: document.getElementById('empPeran').value,
+      peran: document.getElementById('empPeran').value.trim() || 'Karyawan',
+      aksesLevel: document.getElementById('empAksesLevel') ? document.getElementById('empAksesLevel').value : 'Karyawan',
       statusAkun: document.getElementById('empStatus').value,
       jabatan: document.getElementById('empJabatan').value.trim(),
       departemen: document.getElementById('empDepartemen').value.trim(),
-      idAtasan: document.getElementById('empAtasan').value,
+      idAtasan: document.getElementById('empAtasan').value.trim(),
       idShift: document.getElementById('empShift').value,
       gajiTetap: document.getElementById('empGaji').value,
       fotoBase64: APP.pendingEmpPhotoBase64 || ''
@@ -1279,13 +1413,13 @@
   // VIEW 4: CUTI / IZIN / SAKIT + LAMPIRAN + APPROVAL ATASAN
   // =========================================================================
   function switchLeaveScope(scope) {
-    if (APP.user && APP.user.peran === 'Admin') scope = 'approval';
+    if (isCurrentAdmin()) scope = 'approval';
     APP.leaveScope = scope;
     var btns = document.querySelectorAll('#leaveScopeTabs .tab-pill');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-scope') === scope);
     }
-    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    var isAdmin = isCurrentAdmin();
     document.getElementById('leaveFormCard').classList.toggle('hidden', isAdmin || scope === 'approval');
     document.getElementById('leaveListHeading').textContent = (scope === 'approval')
       ? (isAdmin ? 'Monitoring Semua Pengajuan & ACC Bawahan' : 'Daftar Persetujuan Tim Bawahan')
@@ -1318,7 +1452,7 @@
       return;
     }
 
-    var isApproverView = (APP.leaveScope === 'approval') && APP.user && (APP.user.peran !== 'Karyawan');
+    var isApproverView = (APP.leaveScope === 'approval') && isCurrentManager();
     var html = '';
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
@@ -1411,13 +1545,13 @@
   // VIEW 5: LEMBUR (OVERTIME)
   // =========================================================================
   function switchOvertimeScope(scope) {
-    if (APP.user && APP.user.peran === 'Admin') scope = 'approval';
+    if (isCurrentAdmin()) scope = 'approval';
     APP.overtimeScope = scope;
     var btns = document.querySelectorAll('#overtimeScopeTabs .tab-pill');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-scope') === scope);
     }
-    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    var isAdmin = isCurrentAdmin();
     var otCard = document.getElementById('overtimeFormCard');
     if (otCard) otCard.classList.toggle('hidden', isAdmin || scope === 'approval');
     var otHeading = document.getElementById('overtimeListHeading');
@@ -1453,7 +1587,7 @@
       return;
     }
 
-    var isApprover = (APP.overtimeScope === 'approval') && APP.user && (APP.user.peran !== 'Karyawan');
+    var isApprover = (APP.overtimeScope === 'approval') && isCurrentManager();
     var html = '';
     for (var i = 0; i < items.length; i++) {
       var r = items[i];
@@ -1529,7 +1663,7 @@
 
     callServer(fn, APP.token, payload)
       .then(function(res) {
-        APP.pendingApprovalsCount = res.pendingApprovalsCount || 0;
+        setPendingApprovalsState(res.pendingApprovals || res.pendingApprovalsCount || 0);
         invalidateAllCaches();
         renderRoleVisibility();
         closeModal('approvalModal');
@@ -1569,7 +1703,7 @@
   function renderPayrollTable() {
     var tbody = document.getElementById('payrollTableBody');
     var search = (document.getElementById('payrollSearch').value || '').trim().toLowerCase();
-    var isAdmin = APP.user && APP.user.peran === 'Admin';
+    var isAdmin = isCurrentAdmin();
 
     var list = [];
     for (var i = 0; i < APP.payrollItems.length; i++) {
