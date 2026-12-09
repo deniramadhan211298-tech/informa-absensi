@@ -1936,13 +1936,11 @@
     if (!dedRows) dedRows = '<tr><td>Tidak ada potongan</td><td style="text-align:right;">Rp 0</td></tr>';
 
     var formattedNoSlip = buildFormattedSlipNumber(slip, APP.office);
-    var periodeRange = formatMonthRangeDdMmYyyy(slip.periodeBulan);
-    var tglSlip = slip.diperbaruiPada ? formatDdMmYyyy(slip.diperbaruiPada) : formatTodayDdMmYyyy();
 
     var html = renderKopSuratHtml(APP.office) +
       '<div class="doc-title-block">' +
         '<h4>SLIP GAJI KARYAWAN</h4>' +
-        '<p>No. Slip: ' + escHtml(formattedNoSlip) + ' • Periode: ' + escHtml(periodeRange) + ' • Tanggal: ' + escHtml(tglSlip) + '</p>' +
+        '<p>No. Slip: ' + escHtml(formattedNoSlip) + '</p>' +
       '</div>' +
       '<table class="pdf-table" style="margin-bottom:12px;">' +
         '<tr><th style="width:24%;">ID Karyawan</th><td style="width:26%;">' + escHtml(slip.idKaryawan) + '</td><th style="width:22%;">Nama</th><td><b>' + escHtml(slip.namaKaryawan) + '</b></td></tr>' +
